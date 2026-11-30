@@ -435,6 +435,7 @@ struct SearchView: View {
                     .buttonStyle(.plain)
                     .padding(.top, 4)
                     .accessibilityLabel("加载第 \(model.loadedPages + 1) 页搜索结果")
+                    }
                 }
             }
         }
