@@ -439,7 +439,7 @@ struct ShelfView: View {
                         onDetail: (() -> Void)?,
                         onClose: (() -> Void)?) -> some View {
         HStack(spacing: 9) {
-            Image(systemName: icon).appFont(size: 14)).foregroundStyle(tint)
+            Image(systemName: icon).appFont(size: 14).foregroundStyle(tint)
             Text(text)
                 .appFont(size: 12.5)
                 .foregroundStyle(Palette.ink2)
