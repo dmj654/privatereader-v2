@@ -54,15 +54,32 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: PrivateReader
 
+  PrivateReaderTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: AppTests
+    dependencies:
+      - target: PrivateReader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dmj654.privatereader.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/PrivateReader.app/PrivateReader"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
 schemes:
   PrivateReader:
     build:
       targets:
         PrivateReader: all
         PrivateReaderUITests: [test]
+        PrivateReaderTests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
+        - PrivateReaderTests
         - PrivateReaderUITests

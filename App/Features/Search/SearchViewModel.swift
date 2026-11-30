@@ -549,7 +549,7 @@ final class SearchViewModel: ObservableObject {
     }
 
     private func merge(_ online: OnlineBook, sourceName: String) {
-        let key = identity(of: online)
+        let key = Self.identity(of: online)
         if let index = bookIndex[key], books.indices.contains(index) {
             if !books[index].entries.contains(where: { $0.sourceId == online.sourceId }) {
                 books[index].entries.append(online)
@@ -573,7 +573,7 @@ final class SearchViewModel: ObservableObject {
         }
     }
 
-    private func identity(of book: OnlineBook) -> String {
+    static func identity(of book: OnlineBook) -> String {
         let name = book.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let author = book.author.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return author.isEmpty ? name : name + "|" + author
