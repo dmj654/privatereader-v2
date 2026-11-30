@@ -110,7 +110,7 @@ struct OnlineComicView: View {
                 VStack {
                     Spacer()
                     Text(toast)
-                        .font(.system(size: 12.5))
+                        .appFont(size: 12.5)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
@@ -178,7 +178,7 @@ struct OnlineComicView: View {
 
                     if !pages.isEmpty {
                         Text("— 本话完 —")
-                            .font(.system(size: 12))
+                            .appFont(size: 12)
                             .foregroundStyle(Palette.ink3)
                             .padding(.vertical, 26)
                     }
@@ -225,13 +225,13 @@ struct OnlineComicView: View {
                     } label: {
                         HStack {
                             Text(chapter.name)
-                                .font(.system(size: 14))
+                                .appFont(size: 14)
                                 .foregroundStyle(Palette.ink)
                                 .lineLimit(1)
                             Spacer()
                             if index == chapterIndex {
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .appFont(size: 12, weight: .semibold)
                                     .foregroundStyle(Palette.accent)
                             }
                         }
@@ -253,7 +253,7 @@ struct OnlineComicView: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
                 Text("背景")
-                    .font(.system(size: 13, weight: .medium))
+                    .appFont(size: 13, weight: .medium)
                     .foregroundStyle(Palette.ink2)
                 HStack(spacing: 10) {
                     ForEach([("canvas", "浅灰"), ("white", "白"), ("black", "黑")], id: \.0) { item in
@@ -271,7 +271,7 @@ struct OnlineComicView: View {
                                                           lineWidth: backgroundRaw == item.0 ? 1.8 : 1)
                                     }
                                 Text(item.1)
-                                    .font(.system(size: 10.5))
+                                    .appFont(size: 10.5)
                                     .foregroundStyle(Palette.ink3)
                             }
                         }
@@ -279,23 +279,23 @@ struct OnlineComicView: View {
                     }
                 }
                 Text("自动阅读")
-                    .font(.system(size: 13, weight: .medium))
+                    .appFont(size: 13, weight: .medium)
                     .foregroundStyle(Palette.ink2)
                 HStack(spacing: 8) {
                     Text("滚动速度")
-                        .font(.system(size: 11.5))
+                        .appFont(size: 11.5)
                         .foregroundStyle(Palette.ink3)
                     Text("慢")
-                        .font(.system(size: 10))
+                        .appFont(size: 10)
                         .foregroundStyle(Palette.ink3)
                     Slider(value: $autoScrollSpeed, in: 1...8, step: 1)
                         .tint(Palette.accent)
                     Text("快")
-                        .font(.system(size: 10))
+                        .appFont(size: 10)
                         .foregroundStyle(Palette.ink3)
                 }
                 Text("底部自动按钮只开启 / 停止，速度在这里调。")
-                    .font(.system(size: 10.5))
+                    .appFont(size: 10.5)
                     .foregroundStyle(Palette.ink3)
                 Spacer()
             }
@@ -326,14 +326,14 @@ struct OnlineComicView: View {
                             set: { cacheCount = $0 }
                         ), in: 1...remainingChapters) {
                             Text("缓存后面 \(min(max(cacheCount, 1), remainingChapters)) 话")
-                                .font(.system(size: 15))
+                                .appFont(size: 15)
                         }
                         Text("从第 \(chapterIndex + 2) 话开始，最多 \(remainingChapters) 话")
-                            .font(.system(size: 12))
+                            .appFont(size: 12)
                             .foregroundStyle(Palette.ink3)
                     } else {
                         Text("已经是最后一话，没有可缓存的后续章节")
-                            .font(.system(size: 13))
+                            .appFont(size: 13)
                             .foregroundStyle(Palette.ink3)
                     }
                 } header: {
@@ -347,23 +347,23 @@ struct OnlineComicView: View {
                         Text("\(env.onlineReading.cachedChapterCount(for: book)) 话")
                             .foregroundStyle(Palette.ink2)
                     }
-                    .font(.system(size: 14))
+                    .appFont(size: 14)
 
                     if cacheTotal > 0 {
                         ProgressView(value: Double(cacheDone), total: Double(cacheTotal))
                             .tint(Palette.accent)
                         Text("\(cacheDone) / \(cacheTotal) 话")
-                            .font(.system(size: 12).monospacedDigit())
+                            .appFont(size: 12).monospacedDigit()
                             .foregroundStyle(Palette.ink3)
                     }
                     if let cacheResult {
                         Text(cacheResult)
-                            .font(.system(size: 13))
+                            .appFont(size: 13)
                             .foregroundStyle(Palette.accent)
                     }
                     if let cacheError {
                         Text(cacheError)
-                            .font(.system(size: 13))
+                            .appFont(size: 13)
                             .foregroundStyle(.red)
                     }
                 } header: {
@@ -380,7 +380,7 @@ struct OnlineComicView: View {
                                 ProgressView().controlSize(.small)
                             }
                             Text(cacheRunning ? "缓存中…" : "开始缓存")
-                                .font(.system(size: 15, weight: .semibold))
+                                .appFont(size: 15, weight: .semibold)
                             Spacer()
                         }
                     }
@@ -688,7 +688,7 @@ private struct OnlineComicPage: View {
                         if failed {
                             VStack(spacing: 6) {
                                 Image(systemName: "photo.badge.exclamationmark")
-                                    .font(.system(size: 20, weight: .light))
+                                    .appFont(size: 20, weight: .light)
                                 Text("这张图没加载出来")
                                     .font(Typo.micro)
                             }

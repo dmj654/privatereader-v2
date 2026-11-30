@@ -34,14 +34,14 @@ struct CacheChaptersSheet: View {
                     if available > 0 {
                         Stepper(value: $count, in: 1...available) {
                             Text("缓存后面 \(count) 章")
-                                .font(.system(size: 15))
+                                .appFont(size: 15)
                         }
                         Text("从第 \(currentChapter + 2) 章开始，最多 \(available) 章")
-                            .font(.system(size: 12))
+                            .appFont(size: 12)
                             .foregroundStyle(Palette.ink3)
                     } else {
                         Text("已经是最后一章，没有可缓存的后续章节")
-                            .font(.system(size: 13))
+                            .appFont(size: 13)
                             .foregroundStyle(Palette.ink3)
                     }
                 } header: {
@@ -55,16 +55,16 @@ struct CacheChaptersSheet: View {
                         Text("\(cachedCount) 章")
                             .foregroundStyle(Palette.ink2)
                     }
-                    .font(.system(size: 14))
+                    .appFont(size: 14)
 
                     if let resultText {
                         Text(resultText)
-                            .font(.system(size: 13))
+                            .appFont(size: 13)
                             .foregroundStyle(Palette.accent)
                     }
                     if let errorText {
                         Text(errorText)
-                            .font(.system(size: 13))
+                            .appFont(size: 13)
                             .foregroundStyle(.red)
                     }
                 } header: {
@@ -81,7 +81,7 @@ struct CacheChaptersSheet: View {
                                 ProgressView().controlSize(.small)
                             }
                             Text(isCaching ? "缓存中…" : "开始缓存")
-                                .font(.system(size: 15, weight: .semibold))
+                                .appFont(size: 15, weight: .semibold)
                             Spacer()
                         }
                     }

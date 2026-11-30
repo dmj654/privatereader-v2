@@ -117,7 +117,7 @@ struct SearchView: View {
         HStack(spacing: 8) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .medium))
+                    .appFont(size: 14, weight: .medium)
                     .foregroundStyle(Palette.ink3)
 
                 TextField(model.kind == .comic
@@ -125,7 +125,7 @@ struct SearchView: View {
                           : "书名或作者",
                           text: $model.query)
                     .accessibilityIdentifier("search.field")
-                    .font(.system(size: 15))
+                    .appFont(size: 15)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
@@ -140,7 +140,7 @@ struct SearchView: View {
                         model.query = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 14))
+                            .appFont(size: 14)
                             .foregroundStyle(Palette.ink3.opacity(0.7))
                     }
                     .buttonStyle(.plain)
@@ -160,7 +160,7 @@ struct SearchView: View {
                 model.search(env: env)
             }
             .accessibilityIdentifier("search.submit")
-            .font(.system(size: 14, weight: .semibold))
+            .appFont(size: 14, weight: .semibold)
             .foregroundStyle(model.query.trimmingCharacters(in: .whitespaces).isEmpty
                              ? Palette.ink3 : Palette.accent)
             .disabled(model.query.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -179,7 +179,7 @@ struct SearchView: View {
                         model.setKind(kind, env: env)
                     } label: {
                         Text(kind.title)
-                            .font(.system(size: 13, weight: model.kind == kind ? .semibold : .regular))
+                            .appFont(size: 13, weight: model.kind == kind ? .semibold : .regular)
                             .foregroundStyle(model.kind == kind ? Color.white : Palette.ink2)
                             .frame(maxWidth: .infinity)
                             .frame(height: 30)
@@ -203,9 +203,9 @@ struct SearchView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "line.3.horizontal.decrease")
-                        .font(.system(size: 12, weight: .semibold))
+                        .appFont(size: 12, weight: .semibold)
                     Text(model.activeFilterCount > 0 ? "\(model.activeFilterCount)" : "筛选")
-                        .font(.system(size: 12, weight: .medium))
+                        .appFont(size: 12, weight: .medium)
                 }
                 .foregroundStyle(model.activeFilterCount > 0 ? .white : Palette.ink2)
                 .padding(.horizontal, 11)
@@ -309,11 +309,11 @@ struct SearchView: View {
                             OnlineCoverView(url: book.coverUrl, title: book.name)
                                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                             Text(book.name)
-                                .font(.system(size: 12, weight: .medium))
+                                .appFont(size: 12, weight: .medium)
                                 .foregroundStyle(Palette.ink)
                                 .lineLimit(2)
                             Text("\(book.entries.count) 个源")
-                                .font(.system(size: 9.5))
+                                .appFont(size: 9.5)
                                 .foregroundStyle(Palette.accent)
                         }
                     }
@@ -334,7 +334,7 @@ struct SearchView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(book.name)
-                    .font(.system(size: 15, weight: .medium))
+                    .appFont(size: 15, weight: .medium)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
 
@@ -347,16 +347,16 @@ struct SearchView: View {
 
                 if !book.lastChapter.isEmpty {
                     Text(book.lastChapter)
-                        .font(.system(size: 10.5))
+                        .appFont(size: 10.5)
                         .foregroundStyle(Palette.ink3.opacity(0.85))
                         .lineLimit(1)
                 }
 
                 HStack(spacing: 4) {
                     Image(systemName: "square.stack.3d.up")
-                        .font(.system(size: 9))
+                        .appFont(size: 9)
                     Text("\(book.entries.count) 个源")
-                        .font(.system(size: 10))
+                        .appFont(size: 10)
                 }
                 .foregroundStyle(Palette.accent)
                 .padding(.horizontal, 6)
@@ -368,7 +368,7 @@ struct SearchView: View {
             Spacer(minLength: 0)
 
             Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
+                .appFont(size: 11, weight: .semibold)
                 .foregroundStyle(Palette.ink3.opacity(0.6))
                 .padding(.top, 24)
         }
@@ -382,7 +382,7 @@ struct SearchView: View {
     }
 
     private var footer: some View {
-        Group {
+        VStack(spacing: 4) {
             if model.isSearching {
                 HStack(spacing: 7) {
                     ProgressView().controlSize(.small)
@@ -391,31 +391,54 @@ struct SearchView: View {
                         .foregroundStyle(Palette.ink3)
                 }
                 .padding(.top, 6)
-            } else if model.failedCount > 0 {
-                Button {
-                    model.retryFailed(env: env)
-                } label: {
-                    Text("\(model.failedCount) 个源失败 · 点这里重试")
+            } else {
+                if model.failedCount > 0 {
+                    Button {
+                        model.retryFailed(env: env)
+                    } label: {
+                        Text("\(model.failedCount) 个源失败 · 点这里重试")
+                            .font(Typo.micro)
+                            .foregroundStyle(Palette.accent)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if model.books.isEmpty {
+                    Text("没有搜到「\(model.query)」。换个关键词，或去发现页换个源。")
+                        .font(Typo.micro)
+                        .foregroundStyle(Palette.ink3)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 20)
+                } else if model.canLoadMore {
+                    Button {
+                        model.loadMore(env: env)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.down.circle")
+                            Text("加载第 \(model.loadedPages + 1) 页结果")
+                        }
                         .font(Typo.micro)
                         .foregroundStyle(Palette.accent)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background(Palette.accentSoft)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 4)
+                    .accessibilityLabel("加载第 \(model.loadedPages + 1) 页搜索结果")
                 }
-                .buttonStyle(.plain)
-            } else if model.books.isEmpty {
-                Text("没有搜到「\(model.query)」。换个关键词，或去发现页换个源。")
-                    .font(Typo.micro)
-                    .foregroundStyle(Palette.ink3)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 20)
             }
         }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 6)
     }
 
     private var historySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("搜索历史")
-                    .font(.system(size: 13, weight: .semibold))
+                    .appFont(size: 13, weight: .semibold)
                     .foregroundStyle(Palette.ink2)
                 Spacer()
                 if !model.history.isEmpty {
@@ -551,7 +574,7 @@ struct OnlineCoverView: View {
                 endPoint: .bottomTrailing
             )
             Text(title)
-                .font(.system(size: 9, weight: .medium))
+                .appFont(size: 9, weight: .medium)
                 .foregroundStyle(.white.opacity(0.9))
                 .multilineTextAlignment(.center)
                 .lineLimit(3)

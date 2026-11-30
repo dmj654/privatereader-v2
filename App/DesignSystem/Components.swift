@@ -69,7 +69,7 @@ struct Chip: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 13, weight: isOn ? .semibold : .regular))
+            .appFont(size: 13, weight: isOn ? .semibold : .regular)
             .foregroundStyle(isOn ? Color.white : Palette.ink2)
             .padding(.horizontal, 15)
             .frame(height: 32)
@@ -91,7 +91,7 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: symbol)
-                .font(.system(size: 34, weight: .light))
+                .appFont(size: 34, weight: .light)
                 .foregroundStyle(Palette.ink3)
                 .padding(.bottom, 4)
             Text(title)
@@ -118,7 +118,7 @@ struct SkeletonBox: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(Color(hex: 0xEDF0F3))
+            .fill(Palette.line)
             .frame(width: width, height: height)
     }
 }

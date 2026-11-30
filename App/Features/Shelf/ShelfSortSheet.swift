@@ -25,16 +25,16 @@ struct ShelfSortSheet: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: symbol(for: option))
-                                    .font(.system(size: 15, weight: .medium))
+                                    .appFont(size: 15, weight: .medium)
                                     .foregroundStyle(Palette.ink2)
                                     .frame(width: 22)
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(option.title)
-                                        .font(.system(size: 14.5, weight: current == option ? .semibold : .regular))
+                                        .appFont(size: 14.5, weight: current == option ? .semibold : .regular)
                                         .foregroundStyle(Palette.ink)
                                     Text(option.detail)
-                                        .font(.system(size: 10.5))
+                                        .appFont(size: 10.5)
                                         .foregroundStyle(Palette.ink3)
                                 }
 
@@ -42,7 +42,7 @@ struct ShelfSortSheet: View {
 
                                 if current == option {
                                     Image(systemName: "checkmark")
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .appFont(size: 12, weight: .semibold)
                                         .foregroundStyle(Palette.accent)
                                 }
                             }

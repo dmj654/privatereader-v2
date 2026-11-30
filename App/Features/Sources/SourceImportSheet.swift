@@ -91,7 +91,7 @@ struct SourceImportSheet: View {
                         VStack(spacing: 10) {
                             ProgressView().tint(Palette.accent)
                             Text("正在导入，请稍候…")
-                                .font(.system(size: 13, weight: .medium))
+                                .appFont(size: 13, weight: .medium)
                                 .foregroundStyle(Palette.ink)
                             Text("几千条\(category.title)需要十几秒")
                                 .font(Typo.micro)
@@ -124,7 +124,7 @@ struct SourceImportSheet: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "doc.badge.plus")
-                    .font(.system(size: 20, weight: .light))
+                    .appFont(size: 20, weight: .light)
                     .foregroundStyle(Palette.accent)
                     .frame(width: 42, height: 42)
                     .background(Palette.accentSoft)
@@ -140,7 +140,7 @@ struct SourceImportSheet: View {
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .appFont(size: 12, weight: .semibold)
                     .foregroundStyle(Palette.ink3)
             }
             .padding(14)
@@ -171,7 +171,7 @@ struct SourceImportSheet: View {
             }
 
             TextEditor(text: $text)
-                .font(.system(size: 12, design: .monospaced))
+                .appFont(size: 12, design: .monospaced)
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 120)
                 .padding(8)
@@ -184,7 +184,7 @@ struct SourceImportSheet: View {
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
                         Text("[{\"bookSourceName\":\"…\",\"bookSourceUrl\":\"…\"}]")
-                            .font(.system(size: 12, design: .monospaced))
+                            .appFont(size: 12, design: .monospaced)
                             .foregroundStyle(Palette.ink3.opacity(0.7))
                             .padding(.horizontal, 13)
                             .padding(.vertical, 16)
@@ -218,7 +218,7 @@ struct SourceImportSheet: View {
         Toggle(isOn: $forceEnable) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("导入后全部启用")
-                    .font(.system(size: 13.5))
+                    .appFont(size: 13.5)
                     .foregroundStyle(Palette.ink)
                 Text("关掉则沿用\(category.title)自带的开关状态")
                     .font(Typo.micro)

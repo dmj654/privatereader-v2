@@ -70,7 +70,7 @@ struct HomeView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(greeting)
-                    .font(.system(size: 24, weight: .bold))
+                    .appFont(size: 24, weight: .bold)
                     .foregroundStyle(Palette.ink)
                 Text(dateText)
                     .font(Typo.micro)
@@ -81,7 +81,7 @@ struct HomeView: View {
                 SettingsView()
             } label: {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 16, weight: .medium))
+                    .appFont(size: 16, weight: .medium)
                     .foregroundStyle(Palette.ink2)
                     .frame(width: 38, height: 38)
                     .background(Palette.surface)
@@ -122,7 +122,7 @@ struct HomeView: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text("接着读")
-                        .font(.system(size: 10.5, weight: .medium))
+                        .appFont(size: 10.5, weight: .medium)
                         .foregroundStyle(Palette.accent)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -130,7 +130,7 @@ struct HomeView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
 
                     Text(book.title)
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .appFont(size: 15.5, weight: .semibold)
                         .foregroundStyle(Palette.ink)
                         .lineLimit(2)
 
@@ -143,7 +143,7 @@ struct HomeView: View {
                 Spacer(minLength: 0)
 
                 Image(systemName: "play.fill")
-                    .font(.system(size: 13, weight: .bold))
+                    .appFont(size: 13, weight: .bold)
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
                     .background(Palette.accent)
@@ -180,7 +180,7 @@ struct HomeView: View {
                         .frame(width: 32, height: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(book.title)
-                            .font(.system(size: 13.5, weight: .medium))
+                            .appFont(size: 13.5, weight: .medium)
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
                         Text("新增 \(book.newChapterCount) 章")
@@ -189,7 +189,7 @@ struct HomeView: View {
                     }
                     Spacer(minLength: 0)
                     Button("去读") { readingBook = book }
-                        .font(.system(size: 11.5, weight: .medium))
+                        .appFont(size: 11.5, weight: .medium)
                         .foregroundStyle(Palette.accent)
                 }
                 .padding(10)
@@ -220,7 +220,7 @@ struct HomeView: View {
                                               coverURL: env.library.absoluteCoverURL(for: book))
                                     .frame(width: 78, height: 108)
                                 Text(book.title)
-                                    .font(.system(size: 11.5))
+                                    .appFont(size: 11.5)
                                     .foregroundStyle(Palette.ink2)
                                     .lineLimit(1)
                                     .frame(width: 78, alignment: .leading)
@@ -245,7 +245,7 @@ struct HomeView: View {
                     sectionTitle("阅读统计", detail: nil)
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .appFont(size: 11, weight: .semibold)
                         .foregroundStyle(Palette.ink3)
                 }
 
@@ -273,10 +273,10 @@ struct HomeView: View {
     private func statItem(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.system(size: 10.5))
+                .appFont(size: 10.5)
                 .foregroundStyle(Palette.ink3)
             Text(value)
-                .font(.system(size: 13, weight: .semibold))
+                .appFont(size: 13, weight: .semibold)
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
         }
@@ -300,7 +300,7 @@ struct HomeView: View {
         Card(padding: 20) {
             VStack(spacing: 14) {
                 Image(systemName: "books.vertical")
-                    .font(.system(size: 34, weight: .light))
+                    .appFont(size: 34, weight: .light)
                     .foregroundStyle(Palette.accent)
                 Text("书架还是空的")
                     .font(Typo.headline)
@@ -324,7 +324,7 @@ struct HomeView: View {
     private func sectionTitle(_ title: String, detail: String?) -> some View {
         HStack(spacing: 6) {
             Text(title)
-                .font(.system(size: 14.5, weight: .semibold))
+                .appFont(size: 14.5, weight: .semibold)
                 .foregroundStyle(Palette.ink)
             if let detail {
                 Text(detail)

@@ -46,7 +46,7 @@ struct SourcesView: View {
     }
 
     enum HealthFilter: String, CaseIterable, Identifiable {
-        case all, ok, partial, failed, disabled
+        case all, ok, partial, failed, unverified, disabled
 
         var id: String { rawValue }
         var title: String {
@@ -55,6 +55,7 @@ struct SourcesView: View {
             case .ok: return "正常"
             case .partial: return "部分可用"
             case .failed: return "失败"
+            case .unverified: return "未验证/不支持"
             case .disabled: return "已关闭"
             }
         }
@@ -66,10 +67,14 @@ struct SourcesView: View {
         let failed = kindSources.filter { $0.enabled && health[$0.id]?.isDefiniteFailure == true }.count
         let timedOut = kindSources.filter { $0.enabled && health[$0.id]?.isTimeout == true }.count
         let partial = kindSources.filter { $0.enabled && health[$0.id]?.isPartial == true }.count
+        let unverified = kindSources.filter {
+            $0.enabled && (health[$0.id] == nil || health[$0.id]?.isSkipped == true)
+        }.count
         if ok > 0 { parts.append("正常 \(ok) 条") }
         if failed > 0 { parts.append("失败 \(failed) 条") }
         if timedOut > 0 { parts.append("超时 \(timedOut) 条") }
         if partial > 0 { parts.append("部分可用 \(partial) 条") }
+        if unverified > 0 { parts.append("未验证/不支持 \(unverified) 条") }
         return parts.joined(separator: " · ")
     }
 
@@ -95,6 +100,9 @@ struct SourcesView: View {
             case .failed:
                 guard source.enabled else { return false }
                 return health[source.id]?.isDefiniteFailure == true
+            case .unverified:
+                guard source.enabled else { return false }
+                return health[source.id] == nil || health[source.id]?.isSkipped == true
             }
         }
     }
@@ -111,7 +119,7 @@ struct SourcesView: View {
             ToolbarItem(placement: .topBarLeading) {
                 if selectionMode {
                     Button("完成") { exitSelection() }
-                        .font(.system(size: 13.5, weight: .medium))
+                        .appFont(size: 13.5, weight: .medium)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -119,13 +127,13 @@ struct SourcesView: View {
                     Button(selectedIDs.count == filteredSources.count && !filteredSources.isEmpty ? "取消全选" : "全选") {
                         toggleSelectAll()
                     }
-                    .font(.system(size: 13.5, weight: .medium))
+                    .appFont(size: 13.5, weight: .medium)
                 } else {
                     Button {
                         showingImport = true
                     } label: {
                         Image(systemName: "plus")
-                            .font(.system(size: 15, weight: .semibold))
+                            .appFont(size: 15, weight: .semibold)
                     }
                     .accessibilityLabel("导入\(kindFilter.title)")
                 }
@@ -170,7 +178,7 @@ struct SourcesView: View {
             Button("开始深度检测") { checkAllDeep() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("会对当前分类里启用的 \(enabledCount) 条源逐条检查搜索、前 3 本书的详情和目录。源多时可能要几十分钟，检测中可从菜单点「停止检测」。")
+            Text("会对当前分类里启用的 \(enabledCount) 条源逐条检查搜索、前 3 本书的详情和目录，\(enabledCount > 0 ? deepEstimateText : "没有启用的源")。这不是快速检测，检测中可从菜单点「停止检测」，已测出的结果会保留。")
         }
         .onAppear(perform: reload)
     }
@@ -222,7 +230,7 @@ struct SourcesView: View {
                     if selectionMode { selectedIDs.removeAll() }
                 } label: {
                     Text("\(kind.title) \(count)")
-                        .font(.system(size: 12.5, weight: kindFilter == kind ? .semibold : .regular))
+                        .appFont(size: 12.5, weight: kindFilter == kind ? .semibold : .regular)
                         .foregroundStyle(kindFilter == kind ? .white : Palette.ink2)
                         .frame(maxWidth: .infinity)
                         .frame(height: 32)
@@ -242,10 +250,10 @@ struct SourcesView: View {
         VStack(spacing: 8) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 13))
+                    .appFont(size: 13)
                     .foregroundStyle(Palette.ink3)
                 TextField("搜名称或网址", text: $searchText)
-                    .font(.system(size: 13.5))
+                    .appFont(size: 13.5)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 if !searchText.isEmpty {
@@ -253,7 +261,7 @@ struct SourcesView: View {
                         searchText = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 13))
+                            .appFont(size: 13)
                             .foregroundStyle(Palette.ink3.opacity(0.7))
                     }
                     .buttonStyle(.plain)
@@ -268,16 +276,17 @@ struct SourcesView: View {
                     .strokeBorder(Palette.line, lineWidth: 1)
             }
 
-            HStack(spacing: 7) {
-                ForEach(HealthFilter.allCases) { item in
-                    Button {
-                        filter = item
-                    } label: {
-                        Chip(title: item.title, isOn: filter == item)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(HealthFilter.allCases) { item in
+                        Button {
+                            filter = item
+                        } label: {
+                            Chip(title: item.title, isOn: filter == item)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
-                Spacer(minLength: 0)
             }
         }
     }
@@ -310,7 +319,7 @@ struct SourcesView: View {
                 Button("删除全部\(kindFilter.title)", role: .destructive) { confirmDeleteAll = true }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
+                    .appFont(size: 15, weight: .semibold)
                     .foregroundStyle(Palette.ink2)
                     .frame(width: 34, height: 34)
                     .background(Palette.surfaceAlt)
@@ -327,7 +336,7 @@ struct SourcesView: View {
     }
 
     private var maintenanceHint: some View {
-        Text("「测一下全部」只做搜索，速度较快。「深度检测全部（慢）」会对每本源打开前 3 本书的详情和目录，源多时要几十分钟，可随时停止。单源「测一下」和「测所选」也会抽查前 3 本：搜索正常但详情/目录坏掉的源会标成「部分可用」，不会自动删除。")
+        Text("「测一下全部」只做搜索，速度较快。「深度检测全部（慢）」会对每本源打开前 3 本书的详情、目录，并抽查正文/首图，\(enabledCount > 0 ? deepEstimateText : "源多时很慢")，可随时停止。单源「测一下」和「测所选（深度）」也会抽查前 3 本：搜索正常但详情/目录/正文坏掉的源会标成「部分可用」或「未验证/不支持」，不会自动删除。")
             .font(Typo.micro)
             .foregroundStyle(Palette.ink3)
             .lineSpacing(2)
@@ -348,7 +357,7 @@ struct SourcesView: View {
                         Image(systemName: selectedIDs.contains(source.id)
                               ? "checkmark.circle.fill"
                               : "circle")
-                            .font(.system(size: 19, weight: .medium))
+                            .appFont(size: 19, weight: .medium)
                             .foregroundStyle(selectedIDs.contains(source.id) ? Palette.accent : Palette.ink3)
                             .frame(width: 28, height: 28)
                     }
@@ -357,18 +366,18 @@ struct SourcesView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(source.name)
-                        .font(.system(size: 14.5, weight: .medium))
+                        .appFont(size: 14.5, weight: .medium)
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
                     Text(source.id)
-                        .font(.system(size: 9.5))
+                        .appFont(size: 9.5)
                         .foregroundStyle(Palette.ink3.opacity(0.85))
                         .lineLimit(1)
                 }
 
                 if source.type == 2 {
                     Text("漫画")
-                        .font(.system(size: 9.5, weight: .medium))
+                        .appFont(size: 9.5, weight: .medium)
                         .foregroundStyle(Palette.accentDeep)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
@@ -403,7 +412,7 @@ struct SourcesView: View {
                     check(source)
                 } label: {
                     Text(isChecking ? "检测中" : "测一下")
-                        .font(.system(size: 11, weight: .medium))
+                        .appFont(size: 11, weight: .medium)
                         .foregroundStyle(isChecking ? Palette.ink3 : Palette.accent)
                         .padding(.horizontal, 9)
                         .frame(height: 24)
@@ -470,7 +479,7 @@ struct SourcesView: View {
                 checkAll()
             } label: {
                 Text(isCheckingAll ? "停止检测 \(checkedCount)/\(activeBatchTotal)" : "测一下全部")
-                    .font(.system(size: 14, weight: .medium))
+                    .appFont(size: 14, weight: .medium)
                     .foregroundStyle(Palette.ink)
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
@@ -488,7 +497,7 @@ struct SourcesView: View {
                 showingImport = true
             } label: {
                 Text("导入")
-                    .font(.system(size: 14, weight: .semibold))
+                    .appFont(size: 14, weight: .semibold)
                     .foregroundStyle(.white)
                     .frame(width: 96)
                     .frame(height: 44)
@@ -503,10 +512,10 @@ struct SourcesView: View {
         HStack(spacing: 9) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(selectedIDs.isEmpty ? "未选择" : "已选 \(selectedIDs.count) 条")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .appFont(size: 12.5, weight: .medium)
                     .foregroundStyle(Palette.ink)
                 Text("\(kindFilter.title) · 共 \(kindSources.count) 条")
-                    .font(.system(size: 9.5))
+                    .appFont(size: 9.5)
                     .foregroundStyle(Palette.ink3)
             }
             .frame(width: 96, alignment: .leading)
@@ -514,8 +523,8 @@ struct SourcesView: View {
             Button {
                 checkSelected()
             } label: {
-                Text(isCheckingAll ? "\(checkedCount)/\(activeBatchTotal)" : "测所选")
-                    .font(.system(size: 12.5, weight: .medium))
+                Text(isCheckingAll ? "\(checkedCount)/\(activeBatchTotal)" : "测所选（深度）")
+                    .appFont(size: 12.5, weight: .medium)
                     .foregroundStyle(selectedIDs.isEmpty ? Palette.ink3 : Palette.accent)
                     .frame(maxWidth: .infinity)
                     .frame(height: 40)
@@ -535,7 +544,7 @@ struct SourcesView: View {
                     .disabled(selectedIDs.isEmpty)
             } label: {
                 Text("批量操作")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .appFont(size: 12.5, weight: .semibold)
                     .foregroundStyle(.white)
                     .frame(width: 92, height: 40)
                     .background(Palette.accent)
@@ -725,6 +734,19 @@ struct SourcesView: View {
     }
 
     /// 全部深度检测走同一个批量任务，保留进度和“再点一次停止”。
+    /// 深度检测的粗略时间：每个源先等搜索，再 3 本样本、每本详情+目录，
+    /// 单源通常 20 秒上下，慢源会撞到阶段超时。这里给下限式估算，宁可说多不说少。
+    private var deepEstimateText: String {
+        let count = max(1, enabledCount)
+        let seconds = Double(count) * 22
+        if seconds < 60 { return "大约 1 分钟内" }
+        let minutes = Int(ceil(seconds / 60))
+        if minutes < 60 { return "大约 \(minutes) 分钟" }
+        let hours = Double(minutes) / 60
+        let text = hours < 10 ? String(format: "%.1f", hours) : String(Int(ceil(hours)))
+        return "大约 \(text) 小时"
+    }
+
     /// 和快速检测分开，避免用户误把几十分钟的深检当成普通体检。
     private func checkAllDeep() {
         startBatch(kindSources.filter(\.enabled), deep: true)

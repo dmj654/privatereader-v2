@@ -51,11 +51,11 @@ struct StorageView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("占用")
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .appFont(size: 13.5, weight: .semibold)
                         .foregroundStyle(Palette.ink)
                     Spacer()
                     Text(StorageService.text(breakdown.totalBytes))
-                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                        .appFont(size: 15, weight: .semibold).monospacedDigit()
                         .foregroundStyle(Palette.ink)
                 }
 
@@ -101,7 +101,7 @@ struct StorageView: View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 5, height: 5)
             Text("\(title) \(StorageService.text(bytes))")
-                .font(.system(size: 9.5))
+                .appFont(size: 9.5)
                 .foregroundStyle(Palette.ink3)
                 .lineLimit(1)
         }
@@ -112,7 +112,7 @@ struct StorageView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("章节缓存")
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .appFont(size: 13.5, weight: .semibold)
                         .foregroundStyle(Palette.ink)
                     Spacer()
                     Text("\(cacheList.count) 本")
@@ -130,7 +130,7 @@ struct StorageView: View {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.book.title)
-                                    .font(.system(size: 13.5))
+                                    .appFont(size: 13.5)
                                     .foregroundStyle(Palette.ink)
                                     .lineLimit(1)
                                 Text("\(item.usage.chapterCount) 章 · \(item.usage.text)")
@@ -142,7 +142,7 @@ struct StorageView: View {
                                 env.chapterProvider.clearCache(for: item.book)
                                 reload()
                             }
-                            .font(.system(size: 11.5, weight: .medium))
+                            .appFont(size: 11.5, weight: .medium)
                             .foregroundStyle(Palette.danger)
                         }
                         .padding(.vertical, 4)
@@ -159,7 +159,7 @@ struct StorageView: View {
                 confirmClearCache = true
             } label: {
                 Text("清空章节缓存")
-                    .font(.system(size: 14, weight: .medium))
+                    .appFont(size: 14, weight: .medium)
                     .foregroundStyle(Palette.danger)
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
@@ -176,7 +176,7 @@ struct StorageView: View {
                 confirmClearBackups = true
             } label: {
                 Text("清空备份文件")
-                    .font(.system(size: 14, weight: .medium))
+                    .appFont(size: 14, weight: .medium)
                     .foregroundStyle(Palette.ink2)
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)

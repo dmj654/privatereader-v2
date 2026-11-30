@@ -93,11 +93,11 @@ struct BookActionsSheet: View {
             VStack(spacing: 0) {
                 VStack(spacing: 5) {
                     Text("删除《\(book.title)》？")
-                        .font(.system(size: 15, weight: .semibold))
+                        .appFont(size: 15, weight: .semibold)
                         .foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.center)
                     Text("只删记录时，原文件仍留在 App 内。")
-                        .font(.system(size: 11.5))
+                        .appFont(size: 11.5)
                         .foregroundStyle(Palette.ink3)
                         .multilineTextAlignment(.center)
                 }
@@ -133,7 +133,7 @@ struct BookActionsSheet: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14.5, weight: isCancel ? .regular : .medium))
+                .appFont(size: 14.5, weight: isCancel ? .regular : .medium)
                 .foregroundStyle(destructive ? Palette.danger : (isCancel ? Palette.ink3 : Palette.ink))
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
@@ -141,7 +141,7 @@ struct BookActionsSheet: View {
         }
         .buttonStyle(.plain)
         .overlay(alignment: .top) {
-            Rectangle().fill(Color(hex: 0xF3F6F9)).frame(height: 1)
+            Rectangle().fill(Palette.line).frame(height: 1)
         }
     }
 
@@ -157,11 +157,11 @@ struct BookActionsSheet: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(book.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .appFont(size: 15, weight: .semibold)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
                 Text("\(book.author ?? "未知作者") · \(currentGroupName)")
-                    .font(.system(size: 11.5))
+                    .appFont(size: 11.5)
                     .foregroundStyle(Palette.ink3)
             }
 
@@ -190,24 +190,24 @@ struct BookActionsSheet: View {
                           chevron: Bool) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .medium))
+                .appFont(size: 15, weight: .medium)
                 .foregroundStyle(destructive ? Palette.danger : Palette.ink2)
                 .frame(width: 22)
 
             Text(title)
-                .font(.system(size: 14.5))
+                .appFont(size: 14.5)
                 .foregroundStyle(destructive ? Palette.danger : Palette.ink)
 
             Spacer(minLength: 0)
 
             if let trailing {
                 Text(trailing)
-                    .font(.system(size: 12.5))
+                    .appFont(size: 12.5)
                     .foregroundStyle(Palette.ink3)
             }
             if chevron {
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
+                    .appFont(size: 10, weight: .semibold)
                     .foregroundStyle(Palette.ink3.opacity(0.7))
             }
         }
@@ -215,7 +215,7 @@ struct BookActionsSheet: View {
         .frame(height: 50)
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Color(hex: 0xF3F6F9)).frame(height: 1)
+            Rectangle().fill(Palette.line).frame(height: 1)
         }
     }
 }

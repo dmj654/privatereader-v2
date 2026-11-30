@@ -50,7 +50,7 @@ struct ComicCommentsSheet: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 Text(chapter.name)
-                    .font(.system(size: 11.5))
+                    .appFont(size: 11.5)
                     .foregroundStyle(Palette.ink3)
                     .padding(.bottom, 2)
 
@@ -63,7 +63,7 @@ struct ComicCommentsSheet: View {
                         Task { await load(reset: false) }
                     } label: {
                         Text(isLoading ? "加载中…" : "加载更多")
-                            .font(.system(size: 13, weight: .medium))
+                            .appFont(size: 13, weight: .medium)
                             .foregroundStyle(Palette.accent)
                             .frame(maxWidth: .infinity)
                             .frame(height: 40)
@@ -92,24 +92,24 @@ struct ComicCommentsSheet: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(comment.userName)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .appFont(size: 12.5, weight: .semibold)
                         .foregroundStyle(Palette.ink)
                     if !comment.time.isEmpty {
                         Text(displayTime(comment.time))
-                            .font(.system(size: 10))
+                            .appFont(size: 10)
                             .foregroundStyle(Palette.ink3)
                     }
                 }
                 Spacer(minLength: 0)
                 if let replyCount = comment.replyCount, replyCount > 0 {
                     Text("\(replyCount) 回复")
-                        .font(.system(size: 10))
+                        .appFont(size: 10)
                         .foregroundStyle(Palette.ink3)
                 }
             }
 
             Text(comment.content)
-                .font(.system(size: 13.5))
+                .appFont(size: 13.5)
                 .foregroundStyle(Palette.ink2)
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
@@ -143,7 +143,7 @@ struct ComicCommentsSheet: View {
         ZStack {
             Palette.accentSoft
             Image(systemName: "person.fill")
-                .font(.system(size: 12))
+                .appFont(size: 12)
                 .foregroundStyle(Palette.accent)
         }
     }

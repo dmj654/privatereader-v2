@@ -56,6 +56,47 @@ public struct LegadoSource: Equatable, Identifiable, Sendable {
 
     public var isComic: Bool { type == 2 }
     public var isText: Bool { type == 0 }
+
+    // MARK: - JS 规则检测
+
+    /// Legado 的 `@js:` / `<js>` 规则需要 JavaScript 规则引擎。
+    /// iOS 端目前没有实现，绝不能把它当成「搜索返回 0 条」的普通结果。
+    public var searchRulesUseJS: Bool {
+        Self.usesJS(searchUrl)
+            || Self.usesJS(ruleSearch.bookList)
+            || Self.usesJS(ruleSearch.name)
+            || Self.usesJS(ruleSearch.author)
+            || Self.usesJS(ruleSearch.bookUrl)
+            || Self.usesJS(ruleSearch.coverUrl)
+            || Self.usesJS(ruleSearch.intro)
+            || Self.usesJS(ruleSearch.kind)
+            || Self.usesJS(ruleSearch.wordCount)
+            || Self.usesJS(ruleSearch.lastChapter)
+    }
+
+    public var detailRulesUseJS: Bool {
+        Self.usesJS(ruleBookInfo.name)
+            || Self.usesJS(ruleBookInfo.author)
+            || Self.usesJS(ruleBookInfo.coverUrl)
+            || Self.usesJS(ruleBookInfo.intro)
+            || Self.usesJS(ruleBookInfo.kind)
+            || Self.usesJS(ruleBookInfo.wordCount)
+            || Self.usesJS(ruleBookInfo.lastChapter)
+            || Self.usesJS(ruleBookInfo.tocUrl)
+            || Self.usesJS(ruleToc.chapterList)
+            || Self.usesJS(ruleToc.chapterName)
+            || Self.usesJS(ruleToc.chapterUrl)
+            || Self.usesJS(ruleToc.nextTocUrl)
+    }
+
+    public var contentRulesUseJS: Bool {
+        Self.usesJS(ruleContent.content) || Self.usesJS(ruleContent.nextContentUrl)
+    }
+
+    private static func usesJS(_ value: String) -> Bool {
+        let lower = value.lowercased()
+        return lower.contains("@js:") || lower.contains("<js")
+    }
 }
 
 // MARK: - 四类规则

@@ -58,10 +58,10 @@ struct GlassTabBar: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: tab.symbol)
-                            .font(.system(size: 21, weight: .regular))
+                            .appFont(size: 21, weight: .regular)
                             .frame(height: 22)
                         Text(tab.title)
-                            .font(.system(size: 10, weight: selection == tab ? .semibold : .regular))
+                            .appFont(size: 10, weight: selection == tab ? .semibold : .regular)
                     }
                     .foregroundStyle(selection == tab ? Palette.accent : Palette.ink3)
                     .frame(maxWidth: .infinity)

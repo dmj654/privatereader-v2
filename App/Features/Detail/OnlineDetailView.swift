@@ -110,7 +110,7 @@ struct OnlineDetailView: View {
         .overlay(alignment: .bottom) {
             if let toast {
                 Text(toast)
-                    .font(.system(size: 12.5))
+                    .appFont(size: 12.5)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
@@ -135,7 +135,7 @@ struct OnlineDetailView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(detail.name)
-                    .font(.system(size: 20, weight: .bold))
+                    .appFont(size: 20, weight: .bold)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
 
@@ -168,7 +168,7 @@ struct OnlineDetailView: View {
 
     private func tag(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 10.5))
+            .appFont(size: 10.5)
             .foregroundStyle(Palette.ink2)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -192,7 +192,7 @@ struct OnlineDetailView: View {
                         ProgressView().tint(.white)
                     } else {
                         Label("开始阅读", systemImage: "play.fill")
-                            .font(.system(size: 14, weight: .semibold))
+                            .appFont(size: 14, weight: .semibold)
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
@@ -203,7 +203,7 @@ struct OnlineDetailView: View {
                         addToShelf()
                     } label: {
                         Text("加入书架")
-                            .font(.system(size: 14, weight: .medium))
+                            .appFont(size: 14, weight: .medium)
                             .foregroundStyle(Palette.ink)
                             .frame(width: 96, height: 46)
                             .background(Palette.surface)
@@ -224,7 +224,7 @@ struct OnlineDetailView: View {
                         cacheAll(cacheBook)
                     } label: {
                         Text(isCaching ? "缓存中…" : "缓存全本")
-                            .font(.system(size: 13, weight: .medium))
+                            .appFont(size: 13, weight: .medium)
                             .foregroundStyle(Palette.ink)
                             .frame(maxWidth: .infinity)
                             .frame(height: 40)
@@ -253,7 +253,7 @@ struct OnlineDetailView: View {
         Card {
             VStack(alignment: .leading, spacing: 7) {
                 Text("简介")
-                    .font(.system(size: 13, weight: .semibold))
+                    .appFont(size: 13, weight: .semibold)
                     .foregroundStyle(Palette.ink2)
                 Text(detail.intro)
                     .font(Typo.caption)
@@ -270,14 +270,14 @@ struct OnlineDetailView: View {
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
                     Text("目录")
-                        .font(.system(size: 13, weight: .semibold))
+                        .appFont(size: 13, weight: .semibold)
                         .foregroundStyle(Palette.ink2)
                     Spacer()
                     Text("共 \(chapters.count) \(isComic ? "话" : "章")")
                         .font(Typo.micro)
                         .foregroundStyle(Palette.ink3)
                     Button("全部") { showCatalog = true }
-                        .font(.system(size: 11.5, weight: .medium))
+                        .appFont(size: 11.5, weight: .medium)
                         .foregroundStyle(Palette.accent)
                 }
 
@@ -287,16 +287,16 @@ struct OnlineDetailView: View {
                     } label: {
                         HStack(spacing: 9) {
                             Text("\(index + 1)")
-                                .font(.system(size: 11.5).monospacedDigit())
+                                .appFont(size: 11.5).monospacedDigit()
                                 .foregroundStyle(Palette.ink3)
                                 .frame(width: 26, alignment: .trailing)
                             Text(chapter.name)
-                                .font(.system(size: 14.5))
+                                .appFont(size: 14.5)
                                 .foregroundStyle(Palette.ink)
                                 .lineLimit(2)
                             Spacer(minLength: 0)
                             Image(systemName: "play.circle")
-                                .font(.system(size: 14))
+                                .appFont(size: 14)
                                 .foregroundStyle(Palette.accent.opacity(0.8))
                         }
                         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -340,16 +340,16 @@ struct OnlineDetailView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Text("\(row.index + 1)")
-                                .font(.system(size: 11.5).monospacedDigit())
+                                .appFont(size: 11.5).monospacedDigit()
                                 .foregroundStyle(Palette.ink3)
                                 .frame(width: 32, alignment: .trailing)
                             Text(row.chapter.name)
-                                .font(.system(size: 14.5))
+                                .appFont(size: 14.5)
                                 .foregroundStyle(Palette.ink)
                                 .lineLimit(2)
                             Spacer()
                             Image(systemName: "play.circle")
-                                .font(.system(size: 14))
+                                .appFont(size: 14)
                                 .foregroundStyle(Palette.accent)
                         }
                         .frame(minHeight: 44)
@@ -376,7 +376,7 @@ struct OnlineDetailView: View {
                                 ? "arrow.up.to.line"
                                 : "arrow.down.to.line")
                             .labelStyle(.titleAndIcon)
-                            .font(.system(size: 12.5, weight: .medium))
+                            .appFont(size: 12.5, weight: .medium)
                     }
                     .accessibilityLabel(catalogDescending ? "切换为从第一章开始" : "切换为从最后一章开始")
                 }

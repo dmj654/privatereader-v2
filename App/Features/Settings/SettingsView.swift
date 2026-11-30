@@ -78,11 +78,11 @@ struct SettingsView: View {
     private func row(_ symbol: String, _ title: String, detail: String?) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .regular))
+                .appFont(size: 15, weight: .regular)
                 .foregroundStyle(Palette.accent)
                 .frame(width: 24)
             Text(title)
-                .font(.system(size: 14.5))
+                .appFont(size: 14.5)
                 .foregroundStyle(Palette.ink)
             Spacer(minLength: 0)
             if let detail {
@@ -91,7 +91,7 @@ struct SettingsView: View {
                     .foregroundStyle(Palette.ink3)
             }
             Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
+                .appFont(size: 11, weight: .semibold)
                 .foregroundStyle(Palette.ink3.opacity(0.7))
         }
         .padding(.horizontal, 14)
@@ -103,7 +103,7 @@ struct SettingsView: View {
                                       @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 11.5, weight: .medium))
+                .appFont(size: 11.5, weight: .medium)
                 .foregroundStyle(Palette.ink3)
                 .padding(.leading, 4)
             VStack(spacing: 0) {
@@ -127,7 +127,7 @@ struct ImportLogView: View {
             Palette.bg.ignoresSafeArea()
             ScrollView {
                 Text(logText)
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .appFont(size: 11.5, design: .monospaced)
                     .foregroundStyle(Palette.ink2)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)

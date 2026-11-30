@@ -35,10 +35,10 @@ struct NovelDiscoverSection: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("小说发现")
-                    .font(.system(size: 16, weight: .semibold))
+                    .appFont(size: 16, weight: .semibold)
                     .foregroundStyle(Palette.ink)
                 Text("选分类浏览，或直接在搜索页搜书名")
-                    .font(.system(size: 10.5))
+                    .appFont(size: 10.5)
                     .foregroundStyle(Palette.ink3)
             }
             Spacer(minLength: 8)
@@ -59,10 +59,10 @@ struct NovelDiscoverSection: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(selectedTarget?.name ?? "选择源")
-                            .font(.system(size: 11, weight: .medium))
+                            .appFont(size: 11, weight: .medium)
                             .lineLimit(1)
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
+                            .appFont(size: 9, weight: .semibold)
                     }
                     .foregroundStyle(Palette.accent)
                     .padding(.horizontal, 10)
@@ -83,7 +83,7 @@ struct NovelDiscoverSection: View {
                         load(force: false)
                     } label: {
                         Text(item)
-                            .font(.system(size: 12, weight: genre == item ? .semibold : .regular))
+                            .appFont(size: 12, weight: genre == item ? .semibold : .regular)
                             .foregroundStyle(genre == item ? .white : Palette.ink2)
                             .padding(.horizontal, 12)
                             .frame(height: 30)
@@ -106,7 +106,7 @@ struct NovelDiscoverSection: View {
                 Spacer()
                 ProgressView().tint(Palette.accent)
                 Text("正在按「\(genre)」查找")
-                    .font(.system(size: 11.5))
+                    .appFont(size: 11.5)
                     .foregroundStyle(Palette.ink3)
                 Spacer()
             }
@@ -115,7 +115,7 @@ struct NovelDiscoverSection: View {
             VStack(spacing: 10) {
                 emptyCard("这次没取到内容", detail: errorMessage)
                 Button("重试") { load(force: true) }
-                    .font(.system(size: 12, weight: .medium))
+                    .appFont(size: 12, weight: .medium)
                     .foregroundStyle(Palette.accent)
             }
             .frame(maxWidth: .infinity)
@@ -142,13 +142,13 @@ struct NovelDiscoverSection: View {
     private func emptyCard(_ title: String, detail: String) -> some View {
         VStack(spacing: 7) {
             Image(systemName: "books.vertical")
-                .font(.system(size: 22, weight: .light))
+                .appFont(size: 22, weight: .light)
                 .foregroundStyle(Palette.ink3)
             Text(title)
-                .font(.system(size: 13.5, weight: .medium))
+                .appFont(size: 13.5, weight: .medium)
                 .foregroundStyle(Palette.ink2)
             Text(detail)
-                .font(.system(size: 11))
+                .appFont(size: 11)
                 .foregroundStyle(Palette.ink3)
                 .multilineTextAlignment(.center)
         }
@@ -246,12 +246,12 @@ private struct NovelDiscoverCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             Text(book.name)
-                .font(.system(size: 13, weight: .medium))
+                .appFont(size: 13, weight: .medium)
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
 
             Text(book.author.isEmpty ? "未知作者" : book.author)
-                .font(.system(size: 10.5))
+                .appFont(size: 10.5)
                 .foregroundStyle(Palette.ink3)
                 .lineLimit(1)
         }
@@ -259,7 +259,7 @@ private struct NovelDiscoverCard: View {
 
     private var placeholder: some View {
         Image(systemName: "book.closed")
-            .font(.system(size: 22, weight: .light))
+            .appFont(size: 22, weight: .light)
             .foregroundStyle(Palette.ink3)
     }
 }

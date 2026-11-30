@@ -36,9 +36,9 @@ struct PurifierManagerSheet: View {
                     Toggle(isOn: $enabled) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("启用正文净化")
-                                .font(.system(size: 15, weight: .medium))
+                                .appFont(size: 15, weight: .medium)
                             Text("关闭后显示源站原文，规则仍然保留")
-                                .font(.system(size: 11.5))
+                                .appFont(size: 11.5)
                                 .foregroundStyle(Palette.ink3)
                         }
                     }
@@ -52,7 +52,7 @@ struct PurifierManagerSheet: View {
                 Section {
                     if rules.isEmpty {
                         Text("还没有自己创建的净化规则。长按正文选中文字后点「净化」，或者点下面的按钮新建。")
-                            .font(.system(size: 13))
+                            .appFont(size: 13)
                             .foregroundStyle(Palette.ink3)
                             .lineSpacing(3)
                     } else {
@@ -73,13 +73,13 @@ struct PurifierManagerSheet: View {
                         showEditor = true
                     } label: {
                         Label("新建一条净化规则", systemImage: "plus.circle")
-                            .font(.system(size: 14, weight: .medium))
+                            .appFont(size: 14, weight: .medium)
                     }
                 } header: {
                     Text("我创建的规则")
                 } footer: {
                     Text("「仅本书」只影响《\(bookTitle)》；「全局」会影响所有书的正文。左滑可以删除。")
-                        .font(.system(size: 11.5))
+                        .appFont(size: 11.5)
                 }
             }
             .listStyle(.insetGrouped)
@@ -97,20 +97,20 @@ struct PurifierManagerSheet: View {
     private func ruleRow(_ rule: UserPurifierRule) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(rule.pattern)
-                .font(.system(size: 14, weight: .medium))
+                .appFont(size: 14, weight: .medium)
                 .foregroundStyle(Palette.ink)
                 .lineLimit(3)
             Text(rule.replacement.isEmpty
                  ? "替换为：删除"
                  : "替换为：\(rule.replacement)")
-                .font(.system(size: 12))
+                .appFont(size: 12)
                 .foregroundStyle(Palette.ink2)
                 .lineLimit(2)
             HStack(spacing: 6) {
                 Text(rule.scope.title)
                 if rule.isRegex { Text("· 正则") }
             }
-            .font(.system(size: 10.5))
+            .appFont(size: 10.5)
             .foregroundStyle(Palette.ink3)
         }
         .padding(.vertical, 2)

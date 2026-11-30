@@ -162,7 +162,7 @@ struct ComicReaderView: View {
         .overlay(alignment: .bottom) {
             if let toast {
                 Text(toast)
-                    .font(.system(size: 12.5))
+                    .appFont(size: 12.5)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
@@ -348,7 +348,7 @@ struct ComicReaderView: View {
                             showCatalog = false
                         } label: {
                             Text("\(page + 1)")
-                                .font(.system(size: 12, weight: page == index ? .semibold : .regular))
+                                .appFont(size: 12, weight: page == index ? .semibold : .regular)
                                 .foregroundStyle(page == index ? .white : Palette.ink2)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 38)
@@ -375,7 +375,13 @@ struct ComicReaderView: View {
     }
 
     private func prefetch(_ value: Int) {
-        store?.prefetch(for: book, around: value, radius: 2, options: decodeOptions)
+        guard let store else { return }
+        let book = book
+        let options = decodeOptions
+        // 解码四张长图很重，不能卡在翻页/打开阅读的主线程；缓存本身是 NSCache，线程安全。
+        DispatchQueue.global(qos: .utility).async {
+            store.prefetch(for: book, around: value, radius: 2, options: options)
+        }
     }
 
     private func stopAutoTask() {

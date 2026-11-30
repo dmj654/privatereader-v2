@@ -122,7 +122,7 @@ struct ShelfView: View {
                     VStack(spacing: 12) {
                         ProgressView().tint(Palette.accent)
                         Text("正在解析并导入…")
-                            .font(.system(size: 13))
+                            .appFont(size: 13)
                             .foregroundStyle(Palette.ink2)
                     }
                     .padding(24)
@@ -312,9 +312,9 @@ struct ShelfView: View {
                 Button { presentation = .sort } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: 14, weight: .medium))
+                            .appFont(size: 14, weight: .medium)
                         Text(sort.title)
-                            .font(.system(size: 10))
+                            .appFont(size: 10)
                             .lineLimit(1)
                     }
                     .foregroundStyle(Palette.ink2)
@@ -330,7 +330,7 @@ struct ShelfView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("排序方式：\(sort.title)")
                 Button { presentation = .groupManager } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 17))
+                    Image(systemName: "ellipsis").appFont(size: 17)
                         .foregroundStyle(Palette.ink2)
                         .frame(width: 36, height: 36)
                         .background(Palette.surface)
@@ -351,7 +351,7 @@ struct ShelfView: View {
     private func iconButton(_ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
+                .appFont(size: 16, weight: .medium)
                 .foregroundStyle(Palette.ink2)
                 .frame(width: 36, height: 36)
                 .background(Palette.surface)
@@ -439,21 +439,21 @@ struct ShelfView: View {
                         onDetail: (() -> Void)?,
                         onClose: (() -> Void)?) -> some View {
         HStack(spacing: 9) {
-            Image(systemName: icon).font(.system(size: 14)).foregroundStyle(tint)
+            Image(systemName: icon).appFont(size: 14)).foregroundStyle(tint)
             Text(text)
-                .font(.system(size: 12.5))
+                .appFont(size: 12.5)
                 .foregroundStyle(Palette.ink2)
                 .lineLimit(3)
             Spacer(minLength: 0)
             if let onDetail {
                 Button("详情", action: onDetail)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .appFont(size: 12.5, weight: .semibold)
                     .foregroundStyle(Palette.accent)
             }
             if let onClose {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .appFont(size: 11, weight: .semibold)
                         .foregroundStyle(Palette.ink3)
                 }
                 .buttonStyle(.plain)
@@ -483,7 +483,7 @@ struct ShelfView: View {
                     .padding(.horizontal, 64)
 
                 Text("也可以把书拷进「文件」App 的「私阅读」文件夹，再点右上角 + 选「扫描 App 目录」")
-                    .font(.system(size: 11.5))
+                    .appFont(size: 11.5)
                     .foregroundStyle(Palette.ink3)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 40)
@@ -524,12 +524,12 @@ struct ShelfView: View {
             groups = try env.groups.all()
             books = try env.books.all()
             var map: [String: Double] = [:]
+            for progress in (try? env.progress.all()) ?? [] {
+                map[progress.bookId] = progress.percent
+            }
             var cacheMap: [String: Int] = [:]
-            for book in books {
-                map[book.id] = (try? env.progress.fetch(bookId: book.id))?.percent ?? 0
-                if book.origin == .remote {
-                    cacheMap[book.id] = env.onlineReading.cachedChapterCount(for: book)
-                }
+            for book in books where book.origin == .remote {
+                cacheMap[book.id] = env.onlineReading.cachedChapterCount(for: book)
             }
             progressByBook = map
             cachedChaptersByBook = cacheMap

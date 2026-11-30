@@ -52,6 +52,8 @@ final class SearchViewModel: ObservableObject {
     @Published private(set) var finishedSources = 0
     @Published private(set) var failedCount = 0
     @Published private(set) var hasSearched = false
+    @Published private(set) var loadedPages = 0
+    @Published private(set) var canLoadMore = false
     @Published private(set) var sourceNames: [String: String] = [:]
     /// 输入数字后，声明了 idMatch 且匹配这个编号的漫画源。
     /// 非空时搜索页弹出“选择漫画源”，用户选一个再开始搜。
@@ -71,6 +73,10 @@ final class SearchViewModel: ObservableObject {
     private var searchedDirectIDs: Set<String> = []
     private var failedSources: [SearchTarget] = []
     private var failureMessages: [String] = []
+    /// 当前关键词实际搜过的源，翻页时只重复这些源，不再重新解析全部书源。
+    private var searchSources: [SearchTarget] = []
+    /// 书名合并索引。以前每来一条结果都在 books 里线性查找，几千条时是 O(n²)。
+    private var bookIndex: [String: Int] = [:]
     /// 数字编号弹窗出现时保存当时启用的全部漫画源，供“所有源都试一下”使用。
     private var idAllSources: [SearchTarget] = []
     /// 这些源声明了 idMatch 且当前编号匹配；“所有源都试一下”时它们必须直达。
@@ -86,6 +92,9 @@ final class SearchViewModel: ObservableObject {
         var failed: [SearchTarget]
         var failedCount: Int
         var sourceNames: [String: String]
+        var sources: [SearchTarget]
+        var loadedPages: Int
+        var canLoadMore: Bool
     }
     private var cache: [Kind: CachedResults] = [:]
 
@@ -164,10 +173,13 @@ final class SearchViewModel: ObservableObject {
         failureMessages = []
         // 新关键词先清空旧结果，数字编号弹窗取消后也不会留下上一本书。
         books = []
+        bookIndex = [:]
         hasSearched = false
         failedCount = 0
         finishedSources = 0
         totalSources = 0
+        loadedPages = 0
+        canLoadMore = false
         failedSources = []
         sourceNames = [:]
 
@@ -307,17 +319,21 @@ final class SearchViewModel: ObservableObject {
         searchedKey = key
         searchedDirectID = directID
         searchedDirectIDs = directIDs
+        searchSources = sources
         remember(key)
         isSearching = true
         hasSearched = true
         errorMessage = nil
         books = []
+        bookIndex = [:]
         failedCount = 0
         finishedSources = 0
         failedSources = []
         failureMessages = []
         sourceNames = [:]
         totalSources = sources.count
+        loadedPages = 1
+        canLoadMore = false
 
         let coordinator = SearchCoordinator(client: env.sourceClient,
                                            venera: env.veneraRuntime)
@@ -325,13 +341,19 @@ final class SearchViewModel: ObservableObject {
 
         for await result in await coordinator.search(sources: sources,
                                                      key: key,
+                                                     page: 1,
                                                      directID: directID,
                                                      directIDSources: directIDs) {
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                isSearching = false
+                return
+            }
             apply(result)
         }
 
         isSearching = false
+        // 编号直达只有一本书，没有翻页意义；普通搜索才显示“加载更多”。
+        canLoadMore = !directID && !books.isEmpty && !sources.isEmpty
         if books.isEmpty, failedCount > 0 {
             if totalSources == 1, let first = failureMessages.first {
                 errorMessage = first
@@ -344,6 +366,65 @@ final class SearchViewModel: ObservableObject {
             errorMessage = "已执行 \(finishedSources) 个源，但规则都解析出 0 条。请到「发现 → 书源」对这几个源点「测一下」，看具体返回。"
         }
         saveCache()
+    }
+
+    /// 加载下一页。只重复当前关键词实际搜过的源，不清空已有结果；
+    /// 如果所有源都返回重复书，说明已经到底，按钮自动收起。
+    func loadMore(env: AppEnvironment) {
+        guard canLoadMore, !isSearching, !searchedKey.isEmpty,
+              !searchSources.isEmpty, loadedPages > 0, loadedPages < 10,
+              !searchedDirectID else { return }
+
+        task?.cancel()
+        let page = loadedPages + 1
+        let sources = searchSources
+        let key = searchedKey
+        let directIDs = searchedDirectIDs
+        isSearching = true
+        errorMessage = nil
+        failedCount = 0
+        finishedSources = 0
+        failedSources = []
+        failureMessages = []
+        totalSources = sources.count
+
+        let coordinator = coordinator ?? SearchCoordinator(client: env.sourceClient,
+                                                          venera: env.veneraRuntime)
+        self.coordinator = coordinator
+
+        task = Task { [weak self] in
+            guard let self else { return }
+            var newBooks = 0
+            var failures = 0
+            for await result in await coordinator.search(sources: sources,
+                                                         key: key,
+                                                         page: page,
+                                                         directID: false,
+                                                         directIDSources: directIDs) {
+                if Task.isCancelled {
+                    self.isSearching = false
+                    return
+                }
+                let before = self.books.count
+                self.apply(result, recordFailure: false)
+                newBooks += self.books.count - before
+                if result.errorText != nil { failures += 1 }
+            }
+            self.isSearching = false
+            self.loadedPages = page
+            self.canLoadMore = newBooks > 0 && page < 10
+            if newBooks == 0 {
+                self.canLoadMore = false
+                self.errorMessage = failures > 0
+                    ? "第 \(page) 页没有新的结果，\(failures) 个源请求失败。"
+                    : "第 \(page) 页没有新的结果，已经到底了。"
+                self.failedCount = 0
+                self.failedSources = []
+            } else {
+                self.errorMessage = nil
+                self.saveCache()
+            }
+        }
     }
 
     func setKind(_ newKind: Kind, env: AppEnvironment) {
@@ -369,10 +450,14 @@ final class SearchViewModel: ObservableObject {
         }
 
         books = []
+        bookIndex = [:]
         failedCount = 0
         finishedSources = 0
         totalSources = 0
+        loadedPages = 0
+        canLoadMore = false
         failedSources = []
+        searchSources = []
 
         if !key.isEmpty {
             search(env: env, force: true)
@@ -381,25 +466,38 @@ final class SearchViewModel: ObservableObject {
 
     func retryFailed(env: AppEnvironment) {
         guard !failedSources.isEmpty, !searchedKey.isEmpty else { return }
+        task?.cancel()
         let retry = failedSources
         failedSources = []
         failedCount = 0
         failureMessages = []
         errorMessage = nil
         isSearching = true
+        // 重试是“只对失败的几个源再搜一次”，进度也应该只显示这几个源，
+        // 否则会出现“已搜 13/10 个源”。
+        totalSources = retry.count
+        finishedSources = 0
+        loadedPages = 1
+        canLoadMore = false
 
         let coordinator = coordinator ?? SearchCoordinator(client: env.sourceClient,
                                                           venera: env.veneraRuntime)
         self.coordinator = coordinator
 
-        Task { [weak self] in
+        task = Task { [weak self] in
             guard let self else { return }
             for await result in await coordinator.search(sources: retry,
                                                          key: self.searchedKey,
+                                                         page: 1,
                                                          directID: self.searchedDirectID,
                                                          directIDSources: self.searchedDirectIDs) {
+                if Task.isCancelled {
+                    self.isSearching = false
+                    return
+                }
                 self.apply(result)
             }
+            guard !Task.isCancelled else { return }
             self.isSearching = false
             if self.books.isEmpty, self.failedCount > 0 {
                 if retry.count == 1, let first = self.failureMessages.first {
@@ -410,6 +508,7 @@ final class SearchViewModel: ObservableObject {
                     self.errorMessage = "\(self.failedCount) 个源重试后仍失败：\(details)\(more)"
                 }
             }
+            self.canLoadMore = !self.books.isEmpty && !self.searchedDirectID
             self.saveCache()
         }
     }
@@ -431,14 +530,16 @@ final class SearchViewModel: ObservableObject {
 
     // MARK: 合并
 
-    private func apply(_ result: SourceSearchResult) {
+    private func apply(_ result: SourceSearchResult, recordFailure: Bool = true) {
         finishedSources += 1
         sourceNames[result.source.id] = result.source.name
 
         if let error = result.errorText, !error.isEmpty {
-            failedCount += 1
-            failedSources.append(result.source)
-            failureMessages.append("「\(result.source.name)」：\(error)")
+            if recordFailure {
+                failedCount += 1
+                failedSources.append(result.source)
+                failureMessages.append("「\(result.source.name)」：\(error)")
+            }
             return
         }
 
@@ -449,7 +550,7 @@ final class SearchViewModel: ObservableObject {
 
     private func merge(_ online: OnlineBook, sourceName: String) {
         let key = identity(of: online)
-        if let index = books.firstIndex(where: { $0.id == key }) {
+        if let index = bookIndex[key], books.indices.contains(index) {
             if !books[index].entries.contains(where: { $0.sourceId == online.sourceId }) {
                 books[index].entries.append(online)
                 books[index].sourceNames.append(sourceName)
@@ -457,6 +558,7 @@ final class SearchViewModel: ObservableObject {
             if books[index].coverUrl.isEmpty { books[index].coverUrl = online.coverUrl }
             if !online.lastChapter.isEmpty { books[index].lastChapter = online.lastChapter }
         } else {
+            bookIndex[key] = books.count
             books.append(MergedBook(
                 id: key,
                 name: online.name,
@@ -495,17 +597,24 @@ final class SearchViewModel: ObservableObject {
             finished: finishedSources,
             failed: failedSources,
             failedCount: failedCount,
-            sourceNames: sourceNames
+            sourceNames: sourceNames,
+            sources: searchSources,
+            loadedPages: loadedPages,
+            canLoadMore: canLoadMore
         )
     }
 
     private func restore(_ cached: CachedResults) {
         books = cached.books
+        bookIndex = Dictionary(uniqueKeysWithValues: cached.books.enumerated().map { ($0.element.id, $0.offset) })
         totalSources = cached.total
         finishedSources = cached.finished
         failedSources = cached.failed
         failedCount = cached.failedCount
         sourceNames = cached.sourceNames
         searchedKey = cached.query
+        searchSources = cached.sources
+        loadedPages = cached.loadedPages
+        canLoadMore = cached.canLoadMore
     }
 }

@@ -112,6 +112,11 @@ public struct ProgressRepository {
         try db.read { try ReadingProgress.fetchOne($0, key: bookId) }
     }
 
+    /// 书架一次读取全部进度，避免每本书各查一次（N+1）。
+    public func all() throws -> [ReadingProgress] {
+        try db.read { try ReadingProgress.fetchAll($0) }
+    }
+
     public func delete(bookId: String) throws {
         _ = try db.write { db in try ReadingProgress.deleteOne(db, key: bookId) }
     }

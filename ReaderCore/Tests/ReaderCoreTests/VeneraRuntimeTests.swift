@@ -166,6 +166,37 @@ final class VeneraRuntimeTests: XCTestCase {
         XCTAssertTrue(item.bookUrl.allSatisfy { $0.isHexDigit })
     }
 
+    func testAESDecryptNISTVector() async throws {
+        let runtime = VeneraRuntime()
+        // NIST SP 800-38A AES-128-ECB 固定向量：
+        // key 000102...0f，密文 69c4...c55a，明文 0011...eeff。
+        let script = """
+        class Probe extends ComicSource {
+            name = "Probe"
+            key = "probe"
+            version = "1.0"
+            search = {
+                load: async () => ({
+                    comics: [{
+                        id: "aes",
+                        title: Convert.hexEncode(Convert.decryptAesEcb(
+                            [0x69,0xc4,0xe0,0xd8,0x6a,0x7b,0x04,0x30,
+                             0xd8,0xcd,0xb7,0x80,0x70,0xb4,0xc5,0x5a],
+                            [0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,
+                             0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f]
+                        )),
+                        tags: [],
+                        description: ""
+                    }],
+                    maxPage: 1
+                })
+            }
+        }
+        """
+        let books = try await runtime.search(source: source(script), keyword: "k")
+        XCTAssertEqual(books.first?.name, "00112233445566778899aabbccddeeff")
+    }
+
     /// 禁漫天堂这类源声明 idMatch 后，纯数字或 jm+数字会直接走详情，
     /// 不再被普通搜索吞掉；非编号关键词仍然走 search.load。
     func testSearchByIDUsesSourceIDMatch() async throws {

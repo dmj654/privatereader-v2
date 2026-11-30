@@ -54,12 +54,14 @@ public actor SearchCoordinator {
     ///   “所有源都试一下”用它：声明了 idMatch 的源必须明确直达，不能偷偷回退。
     public func search(sources: [SearchTarget],
                        key: String,
+                       page: Int = 1,
                        maxConcurrent: Int = 6,
                        directID: Bool = false,
                        directIDSources: Set<String> = []) -> AsyncStream<SourceSearchResult> {
         let client = self.client
         let venera = self.venera
         let timeout = perSourceTimeout
+        let safePage = max(1, page)
         // 不再静默丢掉“配置不完整”的源；它会在结果里明确报错，方便用户看到。
         let enabled = sources.filter { $0.enabled }
         let width = max(1, min(maxConcurrent, enabled.count))
@@ -72,7 +74,7 @@ public actor SearchCoordinator {
                     for _ in 0..<width {
                         guard let source = iterator.next() else { break }
                         group.addTask {
-                            await Self.run(source: source, key: key,
+                            await Self.run(source: source, key: key, page: safePage,
                                            client: client, venera: venera,
                                            timeout: timeout, directID: directID,
                                            directIDSources: directIDSources)
@@ -83,7 +85,7 @@ public actor SearchCoordinator {
                         continuation.yield(result)
                         if let source = iterator.next() {
                             group.addTask {
-                                await Self.run(source: source, key: key,
+                                await Self.run(source: source, key: key, page: safePage,
                                                client: client, venera: venera,
                                                timeout: timeout, directID: directID,
                                                directIDSources: directIDSources)
@@ -106,6 +108,7 @@ public actor SearchCoordinator {
 
     private static func run(source: SearchTarget,
                             key: String,
+                            page: Int,
                             client: SourceClient,
                             venera: VeneraRuntime,
                             timeout: TimeInterval,
@@ -134,7 +137,7 @@ public actor SearchCoordinator {
             switch source {
             case .legado(let legado):
                 books = try await withTimeout(seconds: timeout) {
-                    try await client.search(source: legado, key: key)
+                    try await client.search(source: legado, key: key, page: page)
                 }
             case .venera(let script):
                 // Venera 源要下载脚本、建 JSContext、跑异步链，15 秒对慢站不够。
@@ -146,6 +149,7 @@ public actor SearchCoordinator {
                     }
                     return try await venera.search(source: script,
                                                    keyword: key,
+                                                   page: page,
                                                    timeout: max(timeout, 30))
                 }
             }

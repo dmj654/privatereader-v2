@@ -43,6 +43,14 @@ final class SourceHealthCheckerTests: XCTestCase {
     </body></html>
     """
 
+    private static let contentHTML = """
+    <html><body>
+      <div class="chapter-content">第一章正文内容足够长，用来验证深度检测确实读了正文。</div>
+    </body></html>
+    """
+
+    private static let imageBytes = Data([0xFF, 0xD8, 0xFF, 0xD9])
+
     private func makeDeepSource() -> LegadoSource {
         LegadoSource(
             id: "deep",
@@ -64,7 +72,8 @@ final class SourceHealthCheckerTests: XCTestCase {
                 chapterList: ".chapter",
                 chapterName: "tag.a@text",
                 chapterUrl: "tag.a@href"
-            )
+            ),
+            ruleContent: ContentRule(content: ".chapter-content@text")
         )
     }
 
@@ -95,20 +104,72 @@ final class SourceHealthCheckerTests: XCTestCase {
         StaticURLProtocol.routes = [
             "/search": (200, Data(Self.searchHTML.utf8), "text/html; charset=utf-8"),
             "/b/1": (200, Data(Self.detailHTML.utf8), "text/html; charset=utf-8"),
-            "/b/2": (200, Data(Self.detailHTML.utf8), "text/html; charset=utf-8")
+            "/b/2": (200, Data(Self.detailHTML.utf8), "text/html; charset=utf-8"),
+            "/c/1": (200, Data(Self.contentHTML.utf8), "text/html; charset=utf-8")
         ]
         let checker = SourceHealthChecker(client: makeClient(StaticURLProtocol.self))
 
         let status = await checker.check(makeDeepSource(), timeout: 2, deep: true)
 
         guard case .okDeep(let ms, let count, let checked, let chapters) = status else {
-            return XCTFail("深度检测应当通过搜索、详情、目录，实际 \(status)")
+            return XCTFail("深度检测应当通过搜索、详情、目录、正文，实际 \(status)")
         }
         XCTAssertGreaterThanOrEqual(ms, 0)
         XCTAssertEqual(count, 2)
         XCTAssertEqual(checked, 2, "默认应抽查前三条搜索结果；这里只有两条")
         XCTAssertEqual(chapters, 4, "两本样本的目录章节数都要累计")
         XCTAssertTrue(status.isHealthy)
+    }
+
+    func testDeepCheckMarksEmptyContentAsPartial() async {
+        StaticURLProtocol.routes = [
+            "/search": (200, Data(Self.searchHTML.utf8), "text/html; charset=utf-8"),
+            "/b/1": (200, Data(Self.detailHTML.utf8), "text/html; charset=utf-8"),
+            "/c/1": (200, Data("<html><body><div class=\"chapter-content\">   </div></body></html>".utf8),
+                     "text/html; charset=utf-8")
+        ]
+        let checker = SourceHealthChecker(client: makeClient(StaticURLProtocol.self))
+
+        let status = await checker.check(makeDeepSource(), timeout: 2, deep: true, deepSampleLimit: 1)
+
+        guard case .partial(let message) = status else {
+            return XCTFail("正文为空应当标为部分可用，实际 \(status)")
+        }
+        XCTAssertTrue(message.contains("正文"), "错误要指出是正文阶段：\(message)")
+    }
+
+    func testDeepCheckMarksJSContentRuleAsPartial() async {
+        var source = makeDeepSource()
+        source.ruleContent = ContentRule(content: "@js:java.getString('x')")
+        StaticURLProtocol.routes = [
+            "/search": (200, Data(Self.searchHTML.utf8), "text/html; charset=utf-8"),
+            "/b/1": (200, Data(Self.detailHTML.utf8), "text/html; charset=utf-8")
+        ]
+        let checker = SourceHealthChecker(client: makeClient(StaticURLProtocol.self))
+
+        let status = await checker.check(source, timeout: 2, deep: true, deepSampleLimit: 1)
+
+        guard case .partial(let message) = status else {
+            return XCTFail("正文规则含 JS 应当标为部分可用，实际 \(status)")
+        }
+        XCTAssertTrue(message.contains("JS"), "错误要指出 JS 规则：\(message)")
+    }
+
+    func testSourceWithJSSearchRuleIsSkippedNotOK() async {
+        var source = makeSource()
+        source.ruleSearch.bookList = "@js:java.getString('list')"
+        StaticURLProtocol.routes = [
+            "/search": (200, Data(Self.searchHTML.utf8), "text/html; charset=utf-8")
+        ]
+        let checker = SourceHealthChecker(client: makeClient(StaticURLProtocol.self))
+
+        let status = await checker.check(source)
+
+        guard case .skipped(let reason) = status else {
+            return XCTFail("JS 搜索规则不能当成正常，实际 \(status)")
+        }
+        XCTAssertTrue(reason.contains("JS"))
+        XCTAssertFalse(status.isHealthy)
     }
 
     func testDeepCheckMarksDetailFailureAsPartial() async {
@@ -146,7 +207,8 @@ final class SourceHealthCheckerTests: XCTestCase {
     func testDeepCheckFailsWhenASecondSampleIsBroken() async {
         StaticURLProtocol.routes = [
             "/search": (200, Data(Self.searchHTML.utf8), "text/html; charset=utf-8"),
-            "/b/1": (200, Data(Self.detailHTML.utf8), "text/html; charset=utf-8")
+            "/b/1": (200, Data(Self.detailHTML.utf8), "text/html; charset=utf-8"),
+            "/c/1": (200, Data(Self.contentHTML.utf8), "text/html; charset=utf-8")
             // /b/2 不配置 → 404
         ]
         let checker = SourceHealthChecker(client: makeClient(StaticURLProtocol.self))
@@ -163,7 +225,8 @@ final class SourceHealthCheckerTests: XCTestCase {
     func testDeepCheckRespectsSampleLimit() async {
         StaticURLProtocol.routes = [
             "/search": (200, Data(Self.searchHTML.utf8), "text/html; charset=utf-8"),
-            "/b/1": (200, Data(Self.detailHTML.utf8), "text/html; charset=utf-8")
+            "/b/1": (200, Data(Self.detailHTML.utf8), "text/html; charset=utf-8"),
+            "/c/1": (200, Data(Self.contentHTML.utf8), "text/html; charset=utf-8")
             // /b/2 不配置，但只抽查第一本时不应被它拖成 partial
         ]
         let checker = SourceHealthChecker(client: makeClient(StaticURLProtocol.self))
@@ -179,7 +242,10 @@ final class SourceHealthCheckerTests: XCTestCase {
         XCTAssertEqual(chapters, 2)
     }
 
-    func testDeepVeneraCheckVerifiesDetailAndToc() async {
+    func testDeepVeneraCheckVerifiesDetailTocAndFirstImage() async {
+        StaticURLProtocol.routes = [
+            "/p/1.jpg": (200, Self.imageBytes, "image/jpeg")
+        ]
         let script = makeVeneraDeepScript(loadInfoThrows: false)
         let checker = SourceHealthChecker(client: makeClient(StaticURLProtocol.self))
         let source = VeneraSource(id: "v-deep", key: "v-deep", name: "Venera 深度源", js: script)
@@ -239,7 +305,7 @@ final class SourceHealthCheckerTests: XCTestCase {
                         chapters: new Map([["e1", "第一话"], ["e2", "第二话"]])
                     };
                 },
-                loadEp: async (comicId, epId) => ({ images: [] })
+                loadEp: async (comicId, epId) => ({ images: ["https://example.com/p/1.jpg"] })
             }
         }
         """
@@ -320,7 +386,7 @@ final class SourceHealthCheckerTests: XCTestCase {
         XCTAssertEqual(SourceHealthStatus.ok(milliseconds: 128, sampleCount: 3).label, "128ms · 3 条")
         XCTAssertEqual(SourceHealthStatus.okDeep(milliseconds: 128, sampleCount: 3,
                                                   checkedSamples: 2, chapterCount: 8).label,
-                       "128ms · 3 条 · 抽查 2 本 · 8 章")
+                       "128ms · 3 条 · 抽查 2 本 · 8 章 · 已验正文")
         XCTAssertEqual(SourceHealthStatus.partial("目录为空").label, "部分可用")
         XCTAssertEqual(SourceHealthStatus.timeout.label, "超时（可重试）")
         XCTAssertEqual(SourceHealthStatus.failed("x").label, "失败")

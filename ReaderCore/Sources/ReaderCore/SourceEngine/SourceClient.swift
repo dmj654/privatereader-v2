@@ -288,6 +288,43 @@ public actor SourceClient {
         return urls
     }
 
+    /// 浅取一张图，确认图片地址不是「目录正常但图全挂」。
+    /// 带 Range 只取前 2KB；有的站点忽略 Range，仍会下载整张图，但只在深度检测
+    /// 的首张样本上做一次，不会影响正常阅读。
+    public func imageAvailable(url rawURL: String,
+                               headers: [String: String] = [:],
+                               timeout: TimeInterval = 8) async -> Bool {
+        guard let url = URL(string: rawURL),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return false }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        request.setValue("bytes=0-2047", forHTTPHeaderField: "Range")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        for (key, value) in headers {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  http.statusCode == 200 || http.statusCode == 206,
+                  !data.isEmpty else { return false }
+            let type = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+            // 有的图床返回 application/octet-stream，仍以「有实际字节」为准；
+            // 明确返回 text/html / application/json 的则不是图片。
+            if !type.isEmpty,
+               !type.contains("image"),
+               !type.contains("octet-stream") {
+                return false
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// 漫画站的图片大多防盗链，下载时必须带 Referer 和源里配置的 header。
     public nonisolated func imageHeaders(source: LegadoSource) -> [String: String] {
         var headers = [

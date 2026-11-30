@@ -163,7 +163,7 @@ struct ImportResultSheet: View {
                                 showLog.toggle()
                             } label: {
                                 Text(showLog ? "收起导入日志" : "查看导入日志")
-                                    .font(.system(size: 12.5))
+                                    .appFont(size: 12.5)
                                     .foregroundStyle(Palette.accent)
                             }
                             .buttonStyle(.plain)
@@ -171,7 +171,7 @@ struct ImportResultSheet: View {
 
                             if showLog {
                                 Text(report.logTail)
-                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .appFont(size: 10.5, design: .monospaced)
                                     .foregroundStyle(Palette.ink3)
                                     .textSelection(.enabled)
                                     .padding(12)
@@ -202,22 +202,22 @@ struct ImportResultSheet: View {
     private func row(_ outcome: ImportOutcome) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: outcome.isSuccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                .font(.system(size: 15))
+                .appFont(size: 15)
                 .foregroundStyle(outcome.isSuccess ? Palette.accent : Palette.danger)
                 .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(outcome.fileName)
-                    .font(.system(size: 14))
+                    .appFont(size: 14)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
                 if let message = outcome.errorMessage {
                     Text(message)
-                        .font(.system(size: 12))
+                        .appFont(size: 12)
                         .foregroundStyle(Palette.ink3)
                 } else if let content = outcome.content {
                     Text(describe(content))
-                        .font(.system(size: 12))
+                        .appFont(size: 12)
                         .foregroundStyle(Palette.ink3)
                 }
             }
@@ -234,7 +234,7 @@ struct ImportResultSheet: View {
 
     private func summaryPill(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold))
+            .appFont(size: 12, weight: .semibold)
             .foregroundStyle(color)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)

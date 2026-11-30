@@ -37,6 +37,25 @@ final class PrivateReaderUITests: XCTestCase {
                       "应当列出声明了 idMatch 且匹配编号的源")
     }
 
+    func testAllTabsExistAndEmptySearchIsDisabled() {
+        let app = launch(noIDMatch: false)
+
+        for id in ["tab.home", "tab.shelf", "tab.discover", "tab.search"] {
+            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5), "缺少 Tab \(id)")
+        }
+
+        app.buttons["tab.search"].tap()
+        let field = app.textFields["search.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "找不到搜索框")
+
+        let submit = app.buttons["search.submit"]
+        XCTAssertTrue(submit.exists)
+        XCTAssertFalse(submit.isEnabled, "空关键词时搜索按钮必须禁用")
+        field.tap()
+        field.typeText("剑来")
+        XCTAssertTrue(submit.isEnabled, "输入关键词后搜索按钮应当可用")
+    }
+
     func testComicNumberWithoutIDMatchShowsAlert() {
         let app = launch(noIDMatch: true)
         openComicSearch(app, query: "12345")

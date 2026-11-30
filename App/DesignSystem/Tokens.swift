@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension Color {
     init(hex: UInt32, alpha: Double = 1) {
@@ -12,29 +13,47 @@ extension Color {
     }
 }
 
+private extension UIColor {
+    convenience init(hex: UInt32, alpha: CGFloat = 1) {
+        self.init(
+            red: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: alpha
+        )
+    }
+}
+
+private func adaptiveColor(light: UInt32, dark: UInt32) -> Color {
+    Color(uiColor: UIColor { traits in
+        UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
+    })
+}
+
 /// 与 design/视觉设计-v1.html 的色板一一对应，改这里就等于改全站。
+/// 颜色跟随系统深浅色；阅读器仍由自己的纸色主题覆盖。
 enum Palette {
-    static let bg = Color(hex: 0xF4F6F8)
-    static let surface = Color.white
-    static let surfaceAlt = Color(hex: 0xFAFBFC)
-    static let line = Color(hex: 0xE7EAEF)
-    static let lineStrong = Color(hex: 0xDDE3EA)
+    static let bg = adaptiveColor(light: 0xF4F6F8, dark: 0x0E1116)
+    static let surface = adaptiveColor(light: 0xFFFFFF, dark: 0x161B22)
+    static let surfaceAlt = adaptiveColor(light: 0xFAFBFC, dark: 0x1B212A)
+    static let line = adaptiveColor(light: 0xE7EAEF, dark: 0x2A313B)
+    static let lineStrong = adaptiveColor(light: 0xDDE3EA, dark: 0x343D49)
 
-    static let ink = Color(hex: 0x141A22)
-    static let ink2 = Color(hex: 0x5A6575)
-    static let ink3 = Color(hex: 0x8B96A6)
+    static let ink = adaptiveColor(light: 0x141A22, dark: 0xE6EDF3)
+    static let ink2 = adaptiveColor(light: 0x5A6575, dark: 0xA9B4C2)
+    static let ink3 = adaptiveColor(light: 0x8B96A6, dark: 0x7D8896)
 
-    static let accent = Color(hex: 0x4F7291)
-    static let accentDeep = Color(hex: 0x3C5C79)
-    static let accentSoft = Color(hex: 0xEAF1F7)
+    static let accent = adaptiveColor(light: 0x4F7291, dark: 0x7FA8C9)
+    static let accentDeep = adaptiveColor(light: 0x3C5C79, dark: 0x9CC0DE)
+    static let accentSoft = adaptiveColor(light: 0xEAF1F7, dark: 0x1E2C3A)
 
     static let readingDay = Color(hex: 0xF8F9FA)
     static let readingInk = Color(hex: 0x2C323A)
     static let readingNight = Color(hex: 0x0E1116)
     static let readingNightInk = Color(hex: 0xC9D2DC)
-    static let comicCanvas = Color(hex: 0xF1F3F6)
+    static let comicCanvas = adaptiveColor(light: 0xF1F3F6, dark: 0x0B0D11)
 
-    static let danger = Color(hex: 0xB4544A)
+    static let danger = adaptiveColor(light: 0xB4544A, dark: 0xD9776C)
 }
 
 enum Radius {
@@ -54,14 +73,40 @@ enum Spacing {
 }
 
 enum Typo {
-    static let display = Font.system(size: 32, weight: .bold)
-    static let title = Font.system(size: 28, weight: .bold)
-    static let pageTitle = Font.system(size: 20, weight: .semibold)
-    static let headline = Font.system(size: 15.5, weight: .semibold)
-    static let body = Font.system(size: 15, weight: .regular)
-    static let caption = Font.system(size: 12.5, weight: .regular)
-    static let micro = Font.system(size: 11, weight: .regular)
-    static let reading = Font.system(size: 17.5, weight: .regular)
+    static let display = Font.system(.largeTitle, design: .default).weight(.bold)
+    static let title = Font.system(.title, design: .default).weight(.bold)
+    static let pageTitle = Font.system(.title3, design: .default).weight(.semibold)
+    static let headline = Font.system(.subheadline, design: .default).weight(.semibold)
+    static let body = Font.system(.subheadline, design: .default)
+    static let caption = Font.system(.caption, design: .default)
+    static let micro = Font.system(.caption2, design: .default)
+    static let reading = Font.system(.body, design: .default)
+}
+
+/// 把旧的固定字号统一接到 Dynamic Type：字号仍按设计稿起步，
+/// 但会跟随系统“文字大小”缩放。新代码优先用 Typo 的语义字号。
+private struct ScaledAppFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let weight: Font.Weight
+    private let design: Font.Design
+
+    init(size: CGFloat, weight: Font.Weight, design: Font.Design) {
+        _size = ScaledMetric(wrappedValue: size)
+        self.weight = weight
+        self.design = design
+    }
+
+    func body(content: Content) -> some View {
+        content.appFont(size: size, weight: weight, design: design)
+    }
+}
+
+extension View {
+    func appFont(size: CGFloat,
+                 weight: Font.Weight = .regular,
+                 design: Font.Design = .default) -> some View {
+        modifier(ScaledAppFont(size: size, weight: weight, design: design))
+    }
 }
 
 enum Shadow {

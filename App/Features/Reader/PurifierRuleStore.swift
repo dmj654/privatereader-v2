@@ -129,7 +129,7 @@ struct PurifierRuleEditor: View {
                     Text(scope == .global
                          ? "全局规则会应用到所有书的正文。"
                          : "只应用到当前这本书。")
-                        .font(.system(size: 12))
+                        .appFont(size: 12)
                         .foregroundStyle(Palette.ink3)
                 }
             }

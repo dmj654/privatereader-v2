@@ -18,13 +18,13 @@ struct DictionarySheet: View {
                 } else {
                     VStack(spacing: 12) {
                         Image(systemName: "character.book.closed")
-                            .font(.system(size: 30, weight: .light))
+                            .appFont(size: 30, weight: .light)
                             .foregroundStyle(Palette.ink3)
                         Text("系统词典没有收录这个词")
-                            .font(.system(size: 15, weight: .medium))
+                            .appFont(size: 15, weight: .medium)
                             .foregroundStyle(Palette.ink)
                         Text("「\(term)」\n可以复制后在系统词典或其他词典里查询。")
-                            .font(.system(size: 12))
+                            .appFont(size: 12)
                             .foregroundStyle(Palette.ink3)
                             .multilineTextAlignment(.center)
                     }

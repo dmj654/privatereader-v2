@@ -24,6 +24,11 @@ struct ExploreSection: View {
     @State private var expandedSection: VeneraExploreSection?
 
     @State private var isLoading = false
+    @State private var isLoadingMore = false
+    @State private var canLoadMore = false
+    @State private var legadoPage = 1
+    @State private var veneraPageNumber = 1
+    @State private var loadMoreError: String?
     @State private var errorText: String?
     @State private var task: Task<Void, Never>?
 
@@ -44,7 +49,7 @@ struct ExploreSection: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
                 Text(kind == .comic ? "漫画发现" : "榜单 / 分类")
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .appFont(size: 14.5, weight: .semibold)
                     .foregroundStyle(Palette.ink)
                 Spacer(minLength: 0)
                 if !visibleTargets.isEmpty { sourcePicker }
@@ -61,6 +66,7 @@ struct ExploreSection: View {
                 if !categories.isEmpty { categoryChips }
                 if explorePages.count > 1 { pageChips }
                 content
+                loadMoreFooter
             }
         }
         .onAppear(perform: loadSources)
@@ -91,11 +97,11 @@ struct ExploreSection: View {
         } label: {
             HStack(spacing: 6) {
                 Text(selectedTarget?.name ?? "选择源")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .appFont(size: 12.5, weight: .medium)
                     .foregroundStyle(Palette.ink2)
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .appFont(size: 9.5, weight: .semibold)
                     .foregroundStyle(Palette.ink3)
             }
             .padding(.horizontal, 11)
@@ -161,7 +167,7 @@ struct ExploreSection: View {
                     .lineLimit(2)
                 Spacer(minLength: 4)
                 Button("重试") { retry() }
-                    .font(.system(size: 11.5, weight: .medium))
+                    .appFont(size: 11.5, weight: .medium)
                     .foregroundStyle(Palette.accent)
             }
             .padding(11)
@@ -196,7 +202,7 @@ struct ExploreSection: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(section.title)
-                            .font(.system(size: 19, weight: .semibold))
+                            .appFont(size: 19, weight: .semibold)
                             .foregroundStyle(Palette.ink)
                         Spacer(minLength: 0)
                         if section.books.count > 6 {
@@ -206,9 +212,9 @@ struct ExploreSection: View {
                                 HStack(spacing: 2) {
                                     Text("全部 \(section.books.count)")
                                     Image(systemName: "chevron.right")
-                                        .font(.system(size: 9, weight: .semibold))
+                                        .appFont(size: 9, weight: .semibold)
                                 }
-                                .font(.system(size: 11.5))
+                                .appFont(size: 11.5)
                                 .foregroundStyle(Palette.ink3)
                             }
                             .buttonStyle(.plain)
@@ -253,6 +259,46 @@ struct ExploreSection: View {
         .padding(.top, 4)
     }
 
+    @ViewBuilder
+    private var loadMoreFooter: some View {
+        if isLoadingMore {
+            HStack(spacing: 7) {
+                ProgressView().controlSize(.small)
+                Text("正在加载下一页…")
+                    .font(Typo.micro)
+                    .foregroundStyle(Palette.ink3)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+        } else if let loadMoreError {
+            Text(loadMoreError)
+                .font(Typo.micro)
+                .foregroundStyle(Palette.ink3)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+        } else if canLoadMore {
+            Button {
+                loadMore()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.down.circle")
+                    Text("加载更多")
+                }
+                .font(Typo.micro)
+                .foregroundStyle(Palette.accent)
+                .padding(.horizontal, 14)
+                .frame(height: 32)
+                .background(Palette.accentSoft)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+            .accessibilityLabel("加载更多发现内容")
+        }
+    }
+
     // MARK: 数据
 
     private func reset() {
@@ -267,6 +313,11 @@ struct ExploreSection: View {
         selectedPage = nil
         sections = []
         isLoading = false
+        isLoadingMore = false
+        canLoadMore = false
+        legadoPage = 1
+        veneraPageNumber = 1
+        loadMoreError = nil
         errorText = nil
     }
 
@@ -295,6 +346,11 @@ struct ExploreSection: View {
         selectedPage = nil
         sections = []
         errorText = nil
+        isLoadingMore = false
+        canLoadMore = false
+        legadoPage = 1
+        veneraPageNumber = 1
+        loadMoreError = nil
 
         switch target {
         case .legado(let source):
@@ -312,11 +368,13 @@ struct ExploreSection: View {
 
     private func select(category: ExploreCategory) {
         selectedCategory = category
+        legadoPage = 1
         loadBooks()
     }
 
     private func select(page: VeneraExplorePage) {
         selectedPage = page
+        veneraPageNumber = 1
         guard let source = selectedVenera else { return }
         loadVenera(source: source, page: page)
     }
@@ -338,6 +396,8 @@ struct ExploreSection: View {
             explorePages = cached.pages
             selectedPage = cached.pages.first
             sections = cached.sections
+            veneraPageNumber = 1
+            canLoadMore = cached.pages.first?.type == "multiPageComicList" && !cached.sections.isEmpty
             isLoading = false
             errorText = nil
             return
@@ -379,6 +439,8 @@ struct ExploreSection: View {
                     explorePages = pages
                     selectedPage = first
                     sections = loaded
+                    veneraPageNumber = 1
+                    canLoadMore = first.type == "multiPageComicList" && !loaded.isEmpty
                     isLoading = false
                 }
             } catch {
@@ -394,6 +456,8 @@ struct ExploreSection: View {
     private func loadVenera(source: VeneraSource, page: VeneraExplorePage) {
         if let cached = ExploreCache.shared.sections(sourceID: source.id, pageTitle: page.title) {
             sections = cached
+            veneraPageNumber = 1
+            canLoadMore = page.type == "multiPageComicList" && !cached.isEmpty
             isLoading = false
             errorText = nil
             return
@@ -401,6 +465,8 @@ struct ExploreSection: View {
 
         task?.cancel()
         isLoading = true
+        isLoadingMore = false
+        loadMoreError = nil
         errorText = nil
         task = Task {
             do {
@@ -411,6 +477,8 @@ struct ExploreSection: View {
                                                   pageTitle: page.title)
                 await MainActor.run {
                     sections = loaded
+                    veneraPageNumber = 1
+                    canLoadMore = page.type == "multiPageComicList" && !loaded.isEmpty
                     isLoading = false
                 }
             } catch {
@@ -433,25 +501,111 @@ struct ExploreSection: View {
     private func loadBooks(source: LegadoSource, category: ExploreCategory) {
         task?.cancel()
         isLoading = true
+        isLoadingMore = false
+        loadMoreError = nil
         errorText = nil
+        legadoPage = 1
 
         task = Task {
             do {
-                let result = try await env.sourceClient.explore(source: source, category: category)
+                let result = try await env.sourceClient.explore(source: source, category: category, page: 1)
                 if Task.isCancelled { return }
                 await MainActor.run {
                     books = result
+                    canLoadMore = !result.isEmpty
                     isLoading = false
                 }
             } catch {
                 if Task.isCancelled { return }
                 await MainActor.run {
                     books = []
+                    canLoadMore = false
                     isLoading = false
                     errorText = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 }
             }
         }
+    }
+
+    private func loadMore() {
+        guard canLoadMore, !isLoading, !isLoadingMore else { return }
+        loadMoreError = nil
+
+        if let source = selectedVenera, let page = selectedPage {
+            guard page.type == "multiPageComicList" else {
+                canLoadMore = false
+                return
+            }
+            let next = veneraPageNumber + 1
+            guard next <= 10 else { canLoadMore = false; return }
+            isLoadingMore = true
+            task = Task {
+                do {
+                    let loaded = try await env.veneraRuntime.explore(
+                        source: source, page: page, pageNumber: next, timeout: 30
+                    )
+                    if Task.isCancelled { return }
+                    await MainActor.run {
+                        let before = sections.reduce(0) { $0 + $1.books.count }
+                        sections = mergeSections(sections, with: loaded)
+                        let after = sections.reduce(0) { $0 + $1.books.count }
+                        veneraPageNumber = next
+                        canLoadMore = after > before && next < 10
+                        isLoadingMore = false
+                        if after == before { loadMoreError = "没有更多了。" }
+                    }
+                } catch {
+                    if Task.isCancelled { return }
+                    await MainActor.run {
+                        isLoadingMore = false
+                        loadMoreError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    }
+                }
+            }
+            return
+        }
+
+        guard case .legado(let source)? = selectedTarget,
+              let category = selectedCategory else { return }
+        let next = legadoPage + 1
+        guard next <= 10 else { canLoadMore = false; return }
+        isLoadingMore = true
+        task = Task {
+            do {
+                let result = try await env.sourceClient.explore(source: source, category: category, page: next)
+                if Task.isCancelled { return }
+                await MainActor.run {
+                    let old = Set(books.map(\.bookUrl))
+                    let fresh = result.filter { !old.contains($0.bookUrl) }
+                    books.append(contentsOf: fresh)
+                    legadoPage = next
+                    canLoadMore = !fresh.isEmpty && next < 10
+                    isLoadingMore = false
+                    if fresh.isEmpty { loadMoreError = "没有更多了。" }
+                }
+            } catch {
+                if Task.isCancelled { return }
+                await MainActor.run {
+                    isLoadingMore = false
+                    loadMoreError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func mergeSections(_ current: [VeneraExploreSection],
+                               with incoming: [VeneraExploreSection]) -> [VeneraExploreSection] {
+        var result = current
+        for section in incoming {
+            if let index = result.firstIndex(where: { $0.title == section.title }) {
+                let existingURLs = Set(result[index].books.map(\.bookUrl))
+                result[index].books.append(contentsOf: section.books.filter { !existingURLs.contains($0.bookUrl) })
+                if result[index].viewMore == nil { result[index].viewMore = section.viewMore }
+            } else {
+                result.append(section)
+            }
+        }
+        return result
     }
 }
 
@@ -517,15 +671,20 @@ private final class ExploreCache {
 
     func sections(sourceID: String, pageTitle: String) -> [VeneraExploreSection]? {
         let key = key(sourceID: sourceID, pageTitle: pageTitle)
-        if let memory = sectionBoxes.object(forKey: key)?.sections {
-            return memory
+        if let box = sectionBoxes.object(forKey: key), !box.sections.isEmpty {
+            if Date().timeIntervalSince(box.savedAt) < cacheSeconds { return box.sections }
+            sectionBoxes.removeObject(forKey: key)
         }
         guard let file = sectionFile(sourceID: sourceID, pageTitle: pageTitle),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+              let modified = attributes[.modificationDate] as? Date,
+              Date().timeIntervalSince(modified) < cacheSeconds,
               let data = try? Data(contentsOf: file),
               let sections = try? JSONDecoder().decode([VeneraExploreSection].self, from: data)
         else { return nil }
         let box = SectionBox()
         box.sections = sections
+        box.savedAt = Date()
         sectionBoxes.setObject(box, forKey: key)
         return sections
     }
@@ -544,6 +703,7 @@ private final class ExploreCache {
                                     pageTitle: String) {
         let box = SectionBox()
         box.sections = sections
+        box.savedAt = Date()
         sectionBoxes.setObject(box, forKey: key(sourceID: sourceID, pageTitle: pageTitle))
     }
 
@@ -592,6 +752,7 @@ private final class HomeBox {
 
 private final class SectionBox {
     var sections: [VeneraExploreSection] = []
+    var savedAt = Date()
 }
 
 // MARK: - 卡片
@@ -605,12 +766,12 @@ private struct ExploreBookCard: View {
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             Text(book.name)
-                .font(.system(size: 12, weight: .medium))
+                .appFont(size: 12, weight: .medium)
                 .foregroundStyle(Palette.ink)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
             Text(book.author.isEmpty ? " " : book.author)
-                .font(.system(size: 10))
+                .appFont(size: 10)
                 .foregroundStyle(Palette.ink3)
                 .lineLimit(1)
         }

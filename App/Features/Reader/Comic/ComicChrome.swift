@@ -17,11 +17,11 @@ struct ComicTopBar: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .appFont(size: 15, weight: .semibold)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(.system(size: 10.5))
+                    .appFont(size: 10.5)
                     .foregroundStyle(Palette.ink3)
                     .lineLimit(1)
             }
@@ -41,10 +41,10 @@ struct ComicTopBar: View {
     private func square(_ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
+                .appFont(size: 16, weight: .semibold)
                 .foregroundStyle(Palette.ink)
                 .frame(width: 44, height: 44)
-                .background(Color(hex: 0xF2F3F5))
+                .background(Palette.surfaceAlt)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -78,7 +78,7 @@ struct ComicBottomBar: View {
         VStack(spacing: 11) {
             HStack {
                 Text(chipText)
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .appFont(size: 11, weight: .semibold).monospacedDigit()
                     .foregroundStyle(Palette.accentDeep)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 5)
@@ -88,7 +88,7 @@ struct ComicBottomBar: View {
                 Spacer(minLength: 0)
 
                 Text(counterText)
-                    .font(.system(size: 11.5).monospacedDigit())
+                    .appFont(size: 11.5).monospacedDigit()
                     .foregroundStyle(Palette.ink3)
             }
 
@@ -128,10 +128,10 @@ struct ComicBottomBar: View {
     private func navButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
+                .appFont(size: 16, weight: .semibold)
                 .foregroundStyle(enabled ? Palette.ink : Palette.ink3.opacity(0.35))
                 .frame(width: 50, height: 50)
-                .background(Color(hex: 0xF2F3F5))
+                .background(Palette.surfaceAlt)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -145,10 +145,10 @@ struct ComicBottomBar: View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .regular))
+                    .appFont(size: 18, weight: .regular)
                     .frame(height: 20)
                 Text(title)
-                    .font(.system(size: 10.5))
+                    .appFont(size: 10.5)
                     .foregroundStyle(Palette.ink3)
             }
             .foregroundStyle(tint)
@@ -174,10 +174,10 @@ struct ComicBottomBar: View {
     private func actionLabel(_ symbol: String, _ title: String) -> some View {
         VStack(spacing: 5) {
             Image(systemName: symbol)
-                .font(.system(size: 18, weight: .regular))
+                .appFont(size: 18, weight: .regular)
                 .frame(height: 20)
             Text(title)
-                .font(.system(size: 10.5))
+                .appFont(size: 10.5)
                 .foregroundStyle(Palette.ink3)
         }
         .foregroundStyle(Palette.ink)
@@ -203,7 +203,7 @@ private struct ComicScrubber: View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color(hex: 0xF2F3F5))
+                    .fill(Palette.surfaceAlt)
 
                 if progress > 0 {
                     Capsule()

@@ -81,7 +81,7 @@ struct BackupView: View {
         Card {
             HStack(spacing: 12) {
                 Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 18, weight: .light))
+                    .appFont(size: 18, weight: .light)
                     .foregroundStyle(Palette.accent)
                     .frame(width: 40, height: 40)
                     .background(Palette.accentSoft)
@@ -104,7 +104,7 @@ struct BackupView: View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 Text("导出备份")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .appFont(size: 13.5, weight: .semibold)
                     .foregroundStyle(Palette.ink)
 
                 Text("包含书架、阅读进度、书签、分组、书源和封面。书文件比较大，可以按需勾选。")
@@ -114,7 +114,7 @@ struct BackupView: View {
 
                 Toggle(isOn: $includeBooks) {
                     Text("包含书文件（体积大）")
-                        .font(.system(size: 13))
+                        .appFont(size: 13)
                         .foregroundStyle(Palette.ink2)
                 }
                 .tint(Palette.accent)
@@ -137,7 +137,7 @@ struct BackupView: View {
                             Image(systemName: "square.and.arrow.up")
                             Text("导出到「文件」")
                         }
-                        .font(.system(size: 13.5, weight: .medium))
+                        .appFont(size: 13.5, weight: .medium)
                         .foregroundStyle(Palette.accent)
                         .frame(maxWidth: .infinity)
                         .frame(height: 40)
@@ -154,7 +154,7 @@ struct BackupView: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 Text("从备份恢复")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .appFont(size: 13.5, weight: .semibold)
                     .foregroundStyle(Palette.ink)
                 Text("选择之前导出的 .prbackup 文件。恢复后需要重启 App。")
                     .font(Typo.micro)
@@ -164,7 +164,7 @@ struct BackupView: View {
                     showFilePicker = true
                 } label: {
                     Text(isImporting ? "正在读取…" : "选择备份文件")
-                        .font(.system(size: 14, weight: .medium))
+                        .appFont(size: 14, weight: .medium)
                         .foregroundStyle(Palette.ink)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
@@ -186,7 +186,7 @@ struct BackupView: View {
         Card {
             VStack(alignment: .leading, spacing: 6) {
                 Text("恢复是怎么做的")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .appFont(size: 12.5, weight: .medium)
                     .foregroundStyle(Palette.ink2)
                 Text("先解压到临时目录并校验格式版本，全部通过后才替换数据库。现有数据不会被直接删除，而是移到备份目录下的 Rollback 文件夹，确认没问题后可以手动清理。")
                     .font(Typo.micro)

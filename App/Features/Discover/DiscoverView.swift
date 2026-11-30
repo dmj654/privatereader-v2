@@ -57,7 +57,7 @@ struct DiscoverView: View {
                     SourcesView()
                 } label: {
                     Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 15, weight: .semibold))
+                        .appFont(size: 15, weight: .semibold)
                 }
                 .accessibilityLabel("书源管理")
             }
@@ -79,7 +79,7 @@ struct DiscoverView: View {
         Card(padding: 18) {
             VStack(spacing: 14) {
                 Image(systemName: "books.vertical")
-                    .font(.system(size: 34, weight: .light))
+                    .appFont(size: 34, weight: .light)
                     .foregroundStyle(Palette.accent)
                     .padding(.top, 4)
 
@@ -118,7 +118,7 @@ struct DiscoverView: View {
                     kind = item
                 } label: {
                     Text("\(item.title) \(count)")
-                        .font(.system(size: 12.5, weight: kind == item ? .semibold : .regular))
+                        .appFont(size: 12.5, weight: kind == item ? .semibold : .regular)
                         .foregroundStyle(kind == item ? .white : Palette.ink2)
                         .frame(maxWidth: .infinity)
                         .frame(height: 32)

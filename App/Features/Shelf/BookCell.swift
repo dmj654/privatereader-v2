@@ -19,18 +19,18 @@ struct BookCell: View {
             }
 
             Text(book.title)
-                .font(.system(size: 12.5))
+                .appFont(size: 12.5)
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .padding(.top, 8)
 
             HStack(spacing: 4) {
                 Text(progressText)
-                    .font(.system(size: 10.5).monospacedDigit())
+                    .appFont(size: 10.5).monospacedDigit()
                     .foregroundStyle(progress > 0 ? Palette.accent : Palette.ink3.opacity(0.8))
                 if let cachedChapterCount {
                     Text("· 缓存 \(cachedChapterCount) \(book.type == .comic ? "话" : "章")")
-                        .font(.system(size: 10))
+                        .appFont(size: 10)
                         .foregroundStyle(Palette.ink3)
                         .lineLimit(1)
                 }
@@ -46,7 +46,7 @@ struct BookCell: View {
 
     private func badge(text: String) -> some View {
         Text(text)
-            .font(.system(size: 10, weight: .semibold))
+            .appFont(size: 10, weight: .semibold)
             .foregroundStyle(.white)
             .padding(.horizontal, 5)
             .frame(minWidth: 17, minHeight: 17)

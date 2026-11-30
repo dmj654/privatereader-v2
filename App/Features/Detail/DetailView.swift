@@ -78,7 +78,7 @@ struct DetailView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(book.title)
-                    .font(.system(size: 20, weight: .bold))
+                    .appFont(size: 20, weight: .bold)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
 
@@ -111,11 +111,11 @@ struct DetailView: View {
 
     private func tag(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11))
+            .appFont(size: 11)
             .foregroundStyle(Palette.ink2)
             .padding(.horizontal, 9)
             .padding(.vertical, 3)
-            .background(Color(hex: 0xF0F3F6))
+            .background(Palette.surfaceAlt)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
@@ -148,7 +148,7 @@ struct DetailView: View {
                 }
             } label: {
                 Image(systemName: "folder")
-                    .font(.system(size: 17, weight: .medium))
+                    .appFont(size: 17, weight: .medium)
                     .foregroundStyle(Palette.ink2)
                     .frame(width: 48, height: 46)
                     .background(Palette.surface)
@@ -163,7 +163,7 @@ struct DetailView: View {
                 showDeleteConfirm = true
             } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 17, weight: .medium))
+                    .appFont(size: 17, weight: .medium)
                     .foregroundStyle(Palette.danger)
                     .frame(width: 48, height: 46)
                     .background(Palette.surface)
@@ -229,7 +229,7 @@ struct DetailView: View {
                               systemImage: chaptersDescending
                                 ? "arrow.up.to.line"
                                 : "arrow.down.to.line")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .appFont(size: 11.5, weight: .medium)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.accent)
@@ -248,10 +248,10 @@ struct DetailView: View {
             } else if !chapterTitles.isEmpty {
                 HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 13))
+                        .appFont(size: 13)
                         .foregroundStyle(Palette.ink3)
                     TextField("搜索章节", text: $chapterQuery)
-                        .font(.system(size: 13))
+                        .appFont(size: 13)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     if !chapterQuery.isEmpty {
@@ -296,13 +296,13 @@ struct DetailView: View {
                         } label: {
                             HStack(spacing: 10) {
                                 Text(row.title)
-                                    .font(.system(size: 14.5))
+                                    .appFont(size: 14.5)
                                     .foregroundStyle(Palette.ink2)
                                     .lineLimit(2)
                                     .multilineTextAlignment(.leading)
                                 Spacer(minLength: 0)
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .appFont(size: 12, weight: .semibold)
                                     .foregroundStyle(Palette.ink3.opacity(0.6))
                             }
                             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -311,7 +311,7 @@ struct DetailView: View {
                             .background(Palette.surface)
                             .contentShape(Rectangle())
                             .overlay(alignment: .bottom) {
-                                Rectangle().fill(Color(hex: 0xF3F6F9)).frame(height: 1)
+                                Rectangle().fill(Palette.line).frame(height: 1)
                             }
                         }
                         .buttonStyle(.plain)

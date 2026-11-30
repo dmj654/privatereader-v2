@@ -94,7 +94,7 @@ struct MergedOnlineDetailView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(model.name.isEmpty ? book.name : model.name)
-                    .font(.system(size: 20, weight: .bold))
+                    .appFont(size: 20, weight: .bold)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
 
@@ -128,7 +128,7 @@ struct MergedOnlineDetailView: View {
 
     private func tag(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 10.5))
+            .appFont(size: 10.5)
             .foregroundStyle(Palette.ink2)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -145,24 +145,24 @@ struct MergedOnlineDetailView: View {
     private var sourceLine: some View {
         HStack(spacing: 8) {
             Image(systemName: "antenna.radiowaves.left.and.right")
-                .font(.system(size: 11))
+                .appFont(size: 11)
                 .foregroundStyle(Palette.accent)
 
             if model.chosen == nil {
                 if model.isLoading {
                     ProgressView().controlSize(.small)
                     Text("正在选择可用的源…")
-                        .font(.system(size: 12.5))
+                        .appFont(size: 12.5)
                         .foregroundStyle(Palette.ink3)
                 } else {
                     Text(model.errorMessage ?? "没有可用的源")
-                        .font(.system(size: 12.5))
+                        .appFont(size: 12.5)
                         .foregroundStyle(Palette.danger)
                         .lineLimit(2)
                 }
             } else {
                 Text("当前源：\(model.sourceName)")
-                    .font(.system(size: 12.5))
+                    .appFont(size: 12.5)
                     .foregroundStyle(Palette.ink2)
                     .lineLimit(1)
             }
@@ -174,7 +174,7 @@ struct MergedOnlineDetailView: View {
                     showSourcePicker = true
                 } label: {
                     Text("换源")
-                        .font(.system(size: 12, weight: .medium))
+                        .appFont(size: 12, weight: .medium)
                         .foregroundStyle(Palette.accent)
                         .padding(.horizontal, 10)
                         .frame(height: 26)
@@ -184,7 +184,7 @@ struct MergedOnlineDetailView: View {
                 .buttonStyle(.plain)
             } else if model.shelfBook != nil {
                 Text("已加入书架")
-                    .font(.system(size: 11))
+                    .appFont(size: 11)
                     .foregroundStyle(Palette.ink3)
             }
         }
@@ -218,7 +218,7 @@ struct MergedOnlineDetailView: View {
                     Task { _ = await model.ensureShelf(env: env) }
                 } label: {
                     Text("加入书架")
-                        .font(.system(size: 14, weight: .medium))
+                        .appFont(size: 14, weight: .medium)
                         .foregroundStyle(Palette.ink)
                         .frame(width: 96, height: 46)
                         .background(Palette.surface)
@@ -238,7 +238,7 @@ struct MergedOnlineDetailView: View {
         Card {
             VStack(alignment: .leading, spacing: 7) {
                 Text("简介")
-                    .font(.system(size: 13, weight: .semibold))
+                    .appFont(size: 13, weight: .semibold)
                     .foregroundStyle(Palette.ink2)
                 Text(model.intro)
                     .font(Typo.caption)
@@ -259,14 +259,14 @@ struct MergedOnlineDetailView: View {
                 VStack(alignment: .leading, spacing: 9) {
                     HStack {
                         Text("目录")
-                            .font(.system(size: 13, weight: .semibold))
+                            .appFont(size: 13, weight: .semibold)
                             .foregroundStyle(Palette.ink2)
                         Spacer()
                         Text("共 \(model.chapters.count) \(book.isComic ? "话" : "章")")
                             .font(Typo.micro)
                             .foregroundStyle(Palette.ink3)
                         Button("全部") { showCatalog = true }
-                            .font(.system(size: 11.5, weight: .medium))
+                            .appFont(size: 11.5, weight: .medium)
                             .foregroundStyle(Palette.accent)
                     }
 
@@ -276,16 +276,16 @@ struct MergedOnlineDetailView: View {
                         } label: {
                             HStack(spacing: 9) {
                                 Text("\(index + 1)")
-                                    .font(.system(size: 11.5).monospacedDigit())
+                                    .appFont(size: 11.5).monospacedDigit()
                                     .foregroundStyle(Palette.ink3)
                                     .frame(width: 26, alignment: .trailing)
                                 Text(chapter.name)
-                                    .font(.system(size: 14.5))
+                                    .appFont(size: 14.5)
                                     .foregroundStyle(Palette.ink)
                                     .lineLimit(2)
                                 Spacer(minLength: 0)
                                 Image(systemName: "play.circle")
-                                    .font(.system(size: 14))
+                                    .appFont(size: 14)
                                     .foregroundStyle(Palette.accent.opacity(0.8))
                             }
                             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -338,16 +338,16 @@ struct MergedOnlineDetailView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Text("\(row.index + 1)")
-                                .font(.system(size: 11.5).monospacedDigit())
+                                .appFont(size: 11.5).monospacedDigit()
                                 .foregroundStyle(Palette.ink3)
                                 .frame(width: 32, alignment: .trailing)
                             Text(row.chapter.name)
-                                .font(.system(size: 14.5))
+                                .appFont(size: 14.5)
                                 .foregroundStyle(Palette.ink)
                                 .lineLimit(2)
                             Spacer()
                             Image(systemName: "play.circle")
-                                .font(.system(size: 14))
+                                .appFont(size: 14)
                                 .foregroundStyle(Palette.accent.opacity(0.8))
                         }
                         .frame(minHeight: 44)
@@ -374,7 +374,7 @@ struct MergedOnlineDetailView: View {
                                 ? "arrow.up.to.line"
                                 : "arrow.down.to.line")
                             .labelStyle(.titleAndIcon)
-                            .font(.system(size: 12.5, weight: .medium))
+                            .appFont(size: 12.5, weight: .medium)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -404,7 +404,7 @@ struct MergedOnlineDetailView: View {
                             HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(sourceName(index))
-                                        .font(.system(size: 14, weight: .medium))
+                                        .appFont(size: 14, weight: .medium)
                                         .foregroundStyle(Palette.ink)
                                         .lineLimit(1)
                                     Text(entry.lastChapter.isEmpty ? "最新章节未知" : entry.lastChapter)

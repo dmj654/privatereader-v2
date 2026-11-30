@@ -14,14 +14,14 @@ struct ComicPanel: View {
         VStack(spacing: 10) {
             HStack {
                 Text("P \(index + 1)")
-                    .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                    .appFont(size: 12.5, weight: .semibold).monospacedDigit()
                     .foregroundStyle(Palette.ink)
                 Text("/ \(pageCount)")
-                    .font(.system(size: 11).monospacedDigit())
+                    .appFont(size: 11).monospacedDigit()
                     .foregroundStyle(Palette.ink3)
                 Spacer()
                 Text(mode.title)
-                    .font(.system(size: 11))
+                    .appFont(size: 11)
                     .foregroundStyle(Palette.ink2)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -30,7 +30,7 @@ struct ComicPanel: View {
 
                 Button(action: onHide) {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
+                        .appFont(size: 12, weight: .semibold)
                         .foregroundStyle(Palette.ink3)
                         .frame(width: 26, height: 24)
                         .contentShape(Rectangle())
@@ -100,10 +100,10 @@ struct ComicPanel: View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .medium))
+                    .appFont(size: 16, weight: .medium)
                     .frame(height: 18)
                 Text(title)
-                    .font(.system(size: 10))
+                    .appFont(size: 10)
             }
             .foregroundStyle(enabled ? Palette.ink2 : Palette.ink3.opacity(0.45))
             .frame(maxWidth: .infinity)
@@ -181,7 +181,7 @@ struct ComicDisplaySheet: View {
                                                             )
                                                     }
                                                 Text(item.title)
-                                                    .font(.system(size: 10.5))
+                                                    .appFont(size: 10.5)
                                                     .foregroundStyle(backgroundRaw == item.id ? Palette.ink : Palette.ink3)
                                             }
                                         }
@@ -200,7 +200,7 @@ struct ComicDisplaySheet: View {
                                             autoPageSeconds = seconds
                                         } label: {
                                             Text("\(seconds)s/页")
-                                                .font(.system(size: 12, weight: autoPageSeconds == seconds ? .semibold : .regular))
+                                                .appFont(size: 12, weight: autoPageSeconds == seconds ? .semibold : .regular)
                                                 .foregroundStyle(autoPageSeconds == seconds ? .white : Palette.ink2)
                                                 .frame(maxWidth: .infinity)
                                                 .frame(height: 32)
@@ -213,20 +213,20 @@ struct ComicDisplaySheet: View {
 
                                 HStack(spacing: 8) {
                                     Text("滚动速度")
-                                        .font(.system(size: 11.5))
+                                        .appFont(size: 11.5)
                                         .foregroundStyle(Palette.ink3)
                                     Text("慢")
-                                        .font(.system(size: 10))
+                                        .appFont(size: 10)
                                         .foregroundStyle(Palette.ink3)
                                     Slider(value: $autoScrollSpeed, in: 1...8, step: 1)
                                         .tint(Palette.accent)
                                     Text("快")
-                                        .font(.system(size: 10))
+                                        .appFont(size: 10)
                                         .foregroundStyle(Palette.ink3)
                                 }
 
                                 Text("自动按钮只开启 / 停止；单页模式按翻页间隔，条漫模式按滚动速度。")
-                                    .font(.system(size: 10.5))
+                                    .appFont(size: 10.5)
                                     .foregroundStyle(Palette.ink3)
                             }
                         }
@@ -247,7 +247,7 @@ struct ComicDisplaySheet: View {
 
     private func label(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 12.5, weight: .medium))
+            .appFont(size: 12.5, weight: .medium)
             .foregroundStyle(Palette.ink2)
     }
 }

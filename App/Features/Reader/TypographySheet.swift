@@ -172,7 +172,7 @@ struct TypographySheet: View {
     private var animationCard: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text("翻页动画")
-                .font(.system(size: 13.5))
+                .appFont(size: 13.5)
                 .foregroundStyle(Palette.ink2)
 
             LazyVGrid(
@@ -187,7 +187,7 @@ struct TypographySheet: View {
             }
 
             Text(prefs.pageTurn.detail)
-                .font(.system(size: 11))
+                .appFont(size: 11)
                 .foregroundStyle(Palette.ink3)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -205,7 +205,7 @@ struct TypographySheet: View {
     private var autoReadCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("自动阅读")
-                .font(.system(size: 13.5, weight: .semibold))
+                .appFont(size: 13.5, weight: .semibold)
                 .foregroundStyle(Palette.ink2)
 
             settingRow("自动阅读方式") {
@@ -219,7 +219,7 @@ struct TypographySheet: View {
             }
 
             Text("仅自动阅读时使用；停止自动阅读后回到左右翻页。")
-                .font(.system(size: 11))
+                .appFont(size: 11)
                 .foregroundStyle(Palette.ink3)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -240,19 +240,19 @@ struct TypographySheet: View {
             settingRow("滚动速度", value: "\(Int(autoScrollSpeed)) 档") {
                 HStack(spacing: 8) {
                     Text("慢")
-                        .font(.system(size: 10))
+                        .appFont(size: 10)
                         .foregroundStyle(Palette.ink3)
                     Slider(value: $autoScrollSpeed, in: 1...8, step: 1)
                         .tint(Palette.accent)
                         .frame(width: 110)
                     Text("快")
-                        .font(.system(size: 10))
+                        .appFont(size: 10)
                         .foregroundStyle(Palette.ink3)
                 }
             }
 
             Text("自动阅读按钮只负责开启 / 停止；翻页模式按上面的间隔翻页，滚动模式按上面的速度连续下滑。")
-                .font(.system(size: 10.5))
+                .appFont(size: 10.5)
                 .foregroundStyle(Palette.ink3)
                 .lineSpacing(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -271,7 +271,7 @@ struct TypographySheet: View {
     private var zoneSection: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text("点击区域")
-                .font(.system(size: 13.5))
+                .appFont(size: 13.5)
                 .foregroundStyle(Palette.ink2)
 
             zoneEntry(
@@ -290,12 +290,12 @@ struct TypographySheet: View {
 
             if !prefs.zones.isUsable {
                 Text("阅读的九个区域全是「无动作」，点屏幕不会有反应。")
-                    .font(.system(size: 11))
+                    .appFont(size: 11)
                     .foregroundStyle(Palette.danger)
             }
             if !prefs.speechZones.isUsable {
                 Text("听书的九个区域全是「无动作」，听书时点屏幕不会有反应。")
-                    .font(.system(size: 11))
+                    .appFont(size: 11)
                     .foregroundStyle(Palette.danger)
             }
         }
@@ -308,19 +308,19 @@ struct TypographySheet: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .medium))
+                    .appFont(size: 15, weight: .medium)
                     .foregroundStyle(Palette.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 14, weight: .medium))
+                        .appFont(size: 14, weight: .medium)
                         .foregroundStyle(Palette.ink)
                     Text(detail)
-                        .font(.system(size: 11))
+                        .appFont(size: 11)
                         .foregroundStyle(Palette.ink3)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .appFont(size: 12, weight: .semibold)
                     .foregroundStyle(Palette.ink3)
             }
             .padding(13)
@@ -369,11 +369,11 @@ struct TypographySheet: View {
         HStack(spacing: 12) {
             HStack(spacing: 6) {
                 Text(title)
-                    .font(.system(size: 13.5))
+                    .appFont(size: 13.5)
                     .foregroundStyle(Palette.ink2)
                 if let value {
                     Text(value)
-                        .font(.system(size: 12))
+                        .appFont(size: 12)
                         .monospacedDigit()
                         .foregroundStyle(Palette.ink3)
                 }
@@ -390,12 +390,12 @@ struct TypographySheet: View {
     private func smallButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12.5))
+                .appFont(size: 12.5)
                 .foregroundStyle(Palette.ink2)
                 .frame(minWidth: 42)
                 .frame(height: 32)
                 .padding(.horizontal, 5)
-                .background(Color(hex: 0xEDF0F3))
+                .background(Palette.surfaceAlt)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -407,13 +407,13 @@ struct TypographySheet: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
+                .appFont(size: 12.5, weight: selected ? .semibold : .regular)
                 .foregroundStyle(selected ? Color.white : Palette.ink2)
                 .lineLimit(1)
                 .padding(.horizontal, expands ? 6 : 13)
                 .frame(maxWidth: expands ? .infinity : nil)
                 .frame(height: 32)
-                .background(selected ? Palette.ink : Color(hex: 0xF0F3F6))
+                .background(selected ? Palette.ink : Palette.surfaceAlt)
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)

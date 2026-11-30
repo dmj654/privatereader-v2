@@ -64,7 +64,7 @@ struct ReaderSettingsView: View {
                     set: { prefs.style.indentFirstLine = $0 }
                 )) {
                     Text("段首缩进两字")
-                        .font(.system(size: 13.5))
+                        .appFont(size: 13.5)
                         .foregroundStyle(Palette.ink)
                 }
                 .tint(Palette.accent)
@@ -76,7 +76,7 @@ struct ReaderSettingsView: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 Text("阅读主题")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .appFont(size: 12.5, weight: .medium)
                     .foregroundStyle(Palette.ink2)
 
                 HStack(spacing: 10) {
@@ -96,7 +96,7 @@ struct ReaderSettingsView: View {
                                             )
                                     }
                                 Text(theme.title)
-                                    .font(.system(size: 10.5))
+                                    .appFont(size: 10.5)
                                     .foregroundStyle(prefs.theme == theme ? Palette.ink : Palette.ink3)
                             }
                         }
@@ -137,15 +137,15 @@ struct ReaderSettingsView: View {
                 } label: {
                     HStack {
                         Text("音色")
-                            .font(.system(size: 13))
+                            .appFont(size: 13)
                             .foregroundStyle(Palette.ink2)
                         Spacer()
                         Text(currentVoiceName)
-                            .font(.system(size: 12.5))
+                            .appFont(size: 12.5)
                             .foregroundStyle(Palette.ink3)
                             .lineLimit(1)
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
+                            .appFont(size: 10, weight: .semibold)
                             .foregroundStyle(Palette.ink3)
                     }
                     .frame(height: 34)
@@ -174,11 +174,11 @@ struct ReaderSettingsView: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text(title)
-                    .font(.system(size: 13))
+                    .appFont(size: 13)
                     .foregroundStyle(Palette.ink2)
                 Spacer()
                 Text(value)
-                    .font(.system(size: 12).monospacedDigit())
+                    .appFont(size: 12).monospacedDigit()
                     .foregroundStyle(Palette.ink3)
             }
             Slider(value: binding, in: range, step: step)

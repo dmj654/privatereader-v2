@@ -52,26 +52,26 @@ struct CatalogSheet: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(book.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .appFont(size: 15, weight: .semibold)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
 
                 Text(book.author ?? (book.origin == .local ? "本地文件" : "在线书源"))
-                    .font(.system(size: 11.5))
+                    .appFont(size: 11.5)
                     .foregroundStyle(Palette.ink3)
 
                 HStack(spacing: 6) {
                     Text("共 \(chapters.count) 章")
-                        .font(.system(size: 11))
+                        .appFont(size: 11)
                         .foregroundStyle(Palette.ink3)
 
                     if let onSwitchSource {
                         Button(action: onSwitchSource) {
                             HStack(spacing: 3) {
                                 Image(systemName: "arrow.left.arrow.right")
-                                    .font(.system(size: 9, weight: .semibold))
+                                    .appFont(size: 9, weight: .semibold)
                                 Text("章节不全？换源")
-                                    .font(.system(size: 10.5, weight: .medium))
+                                    .appFont(size: 10.5, weight: .medium)
                             }
                             .foregroundStyle(Palette.accent)
                             .padding(.horizontal, 8)
@@ -83,10 +83,10 @@ struct CatalogSheet: View {
                     }
 
                     Text("·")
-                        .font(.system(size: 11))
+                        .appFont(size: 11)
                         .foregroundStyle(Palette.ink3.opacity(0.5))
                     Text("已读 \(Int(progressPercent * 100))%")
-                        .font(.system(size: 11))
+                        .appFont(size: 11)
                         .foregroundStyle(Palette.accent)
                 }
                 .padding(.top, 1)
@@ -98,7 +98,7 @@ struct CatalogSheet: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
+                    .appFont(size: 12, weight: .semibold)
                     .foregroundStyle(Palette.ink3)
                     .frame(width: 28, height: 28)
                     .background(Palette.bg)
@@ -118,7 +118,7 @@ struct CatalogSheet: View {
             Spacer()
             if tab == 0 {
                 Text("第 \(currentIndex + 1) 章")
-                    .font(.system(size: 11))
+                    .appFont(size: 11)
                     .foregroundStyle(Palette.ink3)
             }
         }
@@ -132,7 +132,7 @@ struct CatalogSheet: View {
         Button { tab = index } label: {
             VStack(spacing: 7) {
                 Text(title)
-                    .font(.system(size: 14, weight: tab == index ? .semibold : .regular))
+                    .appFont(size: 14, weight: tab == index ? .semibold : .regular)
                     .foregroundStyle(tab == index ? Palette.ink : Palette.ink3)
                 Rectangle()
                     .fill(tab == index ? Palette.accent : Color.clear)
@@ -145,14 +145,14 @@ struct CatalogSheet: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 13))
+                .appFont(size: 13)
                 .foregroundStyle(Palette.ink3)
             TextField("搜索章节名", text: $keyword)
-                .font(.system(size: 13))
+                .appFont(size: 13)
             if !keyword.isEmpty {
                 Button { keyword = "" } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
+                        .appFont(size: 13)
                         .foregroundStyle(Palette.ink3)
                 }
                 .buttonStyle(.plain)
@@ -160,7 +160,7 @@ struct CatalogSheet: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 36)
-        .background(Color(hex: 0xEBEFF3))
+        .background(Palette.surfaceAlt)
         .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .padding(.horizontal, Spacing.xl)
         .padding(.vertical, 10)
@@ -184,7 +184,7 @@ struct CatalogSheet: View {
                                         .frame(width: 3, height: 16)
                                 }
                                 Text(item.title)
-                                    .font(.system(size: 14.5))
+                                    .appFont(size: 14.5)
                                     .foregroundStyle(item.index == currentIndex ? Palette.accent : Palette.ink2)
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
@@ -193,7 +193,7 @@ struct CatalogSheet: View {
                             .padding(.vertical, 14)
                             .background(item.index == currentIndex ? Palette.accentSoft.opacity(0.45) : Color.clear)
                             .overlay(alignment: .bottom) {
-                                Rectangle().fill(Color(hex: 0xF3F6F9)).frame(height: 1)
+                                Rectangle().fill(Palette.line).frame(height: 1)
                             }
                         }
                         .buttonStyle(.plain)
@@ -224,10 +224,10 @@ struct CatalogSheet: View {
                             HStack(alignment: .top, spacing: 10) {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text("第 \(bookmark.chapterIndex + 1) 章 · 第 \(bookmark.offset + 1) 页")
-                                        .font(.system(size: 11.5))
+                                        .appFont(size: 11.5)
                                         .foregroundStyle(Palette.ink3)
                                     Text(bookmark.excerpt ?? "书签")
-                                        .font(.system(size: 14))
+                                        .appFont(size: 14)
                                         .foregroundStyle(Palette.ink2)
                                         .lineLimit(2)
                                         .multilineTextAlignment(.leading)
@@ -237,7 +237,7 @@ struct CatalogSheet: View {
                                     onDeleteBookmark(bookmark)
                                 } label: {
                                     Image(systemName: "trash")
-                                        .font(.system(size: 13))
+                                        .appFont(size: 13)
                                         .foregroundStyle(Palette.ink3)
                                         .frame(width: 30, height: 30)
                                 }
@@ -246,7 +246,7 @@ struct CatalogSheet: View {
                             .padding(.horizontal, Spacing.xl)
                             .padding(.vertical, 13)
                             .overlay(alignment: .bottom) {
-                                Rectangle().fill(Color(hex: 0xF3F6F9)).frame(height: 1)
+                                Rectangle().fill(Palette.line).frame(height: 1)
                             }
                         }
                         .buttonStyle(.plain)

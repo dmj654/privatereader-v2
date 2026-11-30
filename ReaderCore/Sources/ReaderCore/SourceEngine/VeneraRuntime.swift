@@ -2,6 +2,8 @@ import Foundation
 import JavaScriptCore
 import SwiftSoup
 import CryptoKit
+import CryptoSwift
+import Security
 
 public enum VeneraEngineError: LocalizedError {
     case invalidSource(String)
@@ -244,7 +246,9 @@ public final class VeneraRuntime: @unchecked Sendable {
 
     public func explore(source: VeneraSource,
                         page: VeneraExplorePage,
+                        pageNumber: Int = 1,
                         timeout: TimeInterval = 30) async throws -> [VeneraExploreSection] {
+        let pageNo = max(1, pageNumber)
         let result = try await perform(source: source, timeout: timeout, call: """
         await (async () => {
             if (!Array.isArray(__source.explore) || __source.explore.length === 0) {
@@ -255,12 +259,15 @@ public final class VeneraRuntime: @unchecked Sendable {
             if (!page) {
                 throw '这个发现页不存在';
             }
-            const arg = page.type === 'multiPageComicList' ? 1
+            const arg = page.type === 'multiPageComicList' ? \(pageNo)
                 : (page.type === 'mixed' ? 0 : null);
             let value;
             if (typeof page.load === 'function') {
                 value = await page.load(arg);
             } else if (typeof page.loadNext === 'function') {
+                if (\(pageNo) > 1) {
+                    throw '这个发现页不支持翻页';
+                }
                 value = await page.loadNext(null);
             } else {
                 throw '这个发现页没有实现 load 或 loadNext';
@@ -537,25 +544,37 @@ public final class VeneraRuntime: @unchecked Sendable {
                          timeout: TimeInterval,
                          waitForInit: Bool = true,
                          call: String) async throws -> Any? {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    let value = try self.execute(source: source,
-                                                 timeout: timeout,
-                                                 waitForInit: waitForInit,
-                                                 call: call)
-                    continuation.resume(returning: value)
-                } catch {
-                    continuation.resume(throwing: error)
+        let state = VeneraExecutionState()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    if state.isCancelled {
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+                    do {
+                        let value = try self.execute(source: source,
+                                                     timeout: timeout,
+                                                     waitForInit: waitForInit,
+                                                     call: call,
+                                                     state: state)
+                        continuation.resume(returning: value)
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
                 }
             }
+        } onCancel: {
+            state.cancel()
         }
     }
 
     private func execute(source: VeneraSource,
                          timeout: TimeInterval,
                          waitForInit: Bool = true,
-                         call: String) throws -> Any? {
+                         call: String,
+                         state: VeneraExecutionState) throws -> Any? {
+        guard !state.isCancelled else { throw CancellationError() }
         guard !Self.initScript.isEmpty else {
             throw VeneraEngineError.runtime("缺少 venera_init.js 资源")
         }
@@ -563,14 +582,14 @@ public final class VeneraRuntime: @unchecked Sendable {
             throw VeneraEngineError.runtime("无法创建 JavaScriptCore 上下文")
         }
 
-        let bridge = VeneraJSBridge(context: context, source: source)
+        let bridge = VeneraJSBridge(context: context, source: source, state: state)
         context.setObject(bridge.sendBlock, forKeyedSubscript: "__nativeSendMessage" as NSString)
         context.setObject(bridge.delayBlock, forKeyedSubscript: "__nativeDelay" as NSString)
         context.exceptionHandler = { _, exception in
             _ = exception?.toString()
         }
 
-        context.evaluateScript("globalThis.appVersion = '1.9.6';")
+        context.evaluateScript("globalThis.appVersion = '1.9.7';")
         context.evaluateScript(Self.initScript)
         context.evaluateScript(Self.bridgePrelude)
 
@@ -605,7 +624,7 @@ public final class VeneraRuntime: @unchecked Sendable {
                 globalThis.__initDone = true;
             })();
             """)
-            pump(context, until: Date().addingTimeInterval(2.0), doneKey: "__initDone")
+            try pump(context, until: Date().addingTimeInterval(2.0), doneKey: "__initDone", state: state)
         }
 
         let deadline = Date().addingTimeInterval(timeout)
@@ -624,7 +643,7 @@ public final class VeneraRuntime: @unchecked Sendable {
         })();
         """)
 
-        pump(context, until: deadline)
+        try pump(context, until: deadline, state: state)
         guard context.objectForKeyedSubscript("__done").toBool() else {
             throw VeneraEngineError.runtime("执行超时（\(Int(timeout)) 秒）")
         }
@@ -635,11 +654,17 @@ public final class VeneraRuntime: @unchecked Sendable {
         return context.objectForKeyedSubscript("__result")?.toObject()
     }
 
-    private func pump(_ context: JSContext, until deadline: Date, doneKey: String = "__done") {
+    /// 2ms 改成 8ms，并每轮检查取消状态。JSContext 的 evaluateScript 不能强杀，
+    /// 但至少异步网络链、delay 和轮询阶段可以及时退出，不再取消后继续空转。
+    private func pump(_ context: JSContext,
+                      until deadline: Date,
+                      doneKey: String = "__done",
+                      state: VeneraExecutionState) throws {
         while Date() < deadline {
+            if state.isCancelled { throw CancellationError() }
             if context.objectForKeyedSubscript(doneKey).toBool() { return }
             _ = context.evaluateScript("void 0")
-            Thread.sleep(forTimeInterval: 0.002)
+            Thread.sleep(forTimeInterval: 0.008)
         }
     }
 
@@ -747,18 +772,39 @@ public final class VeneraRuntime: @unchecked Sendable {
 
 // MARK: - sendMessage 桥
 
+/// 一次 Venera 执行的取消标记。JSContext 不能被强杀，但轮询、delay 和网络等待
+/// 都可以通过它尽快退出，避免用户点了“停止”或离开页面后继续耗电。
+private final class VeneraExecutionState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+}
+
 private final class VeneraJSBridge {
     let context: JSContext
     let source: VeneraSource
     private let store: VeneraHTMLStore
     private let session: URLSession
+    private let state: VeneraExecutionState
 
     let sendBlock: @convention(block) (JSValue) -> JSValue
     let delayBlock: @convention(block) (Double) -> Void
 
-    init(context: JSContext, source: VeneraSource) {
+    init(context: JSContext, source: VeneraSource, state: VeneraExecutionState) {
         self.context = context
         self.source = source
+        self.state = state
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 30
@@ -775,7 +821,8 @@ private final class VeneraJSBridge {
                 let object = try Self.handle(message: message,
                                              context: context,
                                              source: source,
-                                             store: store)
+                                             store: store,
+                                             state: state)
                 return JSValue(object: object, in: context) ?? JSValue(nullIn: context)
             } catch {
                 return JSValue(object: ["error": error.localizedDescription], in: context)
@@ -784,14 +831,24 @@ private final class VeneraJSBridge {
         }
         self.delayBlock = { milliseconds in
             let seconds = min(max(milliseconds, 0) / 1000.0, 60)
-            if seconds > 0 { Thread.sleep(forTimeInterval: seconds) }
+            guard seconds > 0 else { return }
+            // 分片睡，取消时不用等完整 60 秒；脚本本身仍会继续跑，
+            // 但至少不再把线程占满到 delay 结束。
+            var remaining = seconds
+            while remaining > 0 && !state.isCancelled {
+                let slice = min(remaining, 0.05)
+                Thread.sleep(forTimeInterval: slice)
+                remaining -= slice
+            }
         }
     }
 
     private static func handle(message: JSValue,
                                context: JSContext,
                                source: VeneraSource,
-                               store: VeneraHTMLStore) throws -> Any? {
+                               store: VeneraHTMLStore,
+                               state: VeneraExecutionState) throws -> Any? {
+        guard !state.isCancelled else { throw CancellationError() }
         guard let raw = message.toDictionary() else { return nil }
         var dict: [String: Any] = [:]
         for (key, value) in raw {
@@ -801,7 +858,7 @@ private final class VeneraJSBridge {
 
         switch method {
         case "http":
-            return try http(dict)
+            return try http(dict, state: state)
         case "convert":
             return try convert(dict)
         case "html":
@@ -847,7 +904,9 @@ private final class VeneraJSBridge {
 
     // MARK: HTTP
 
-    private static func http(_ dict: [String: Any]) throws -> [String: Any] {
+    private static func http(_ dict: [String: Any],
+                             state: VeneraExecutionState) throws -> [String: Any] {
+        guard !state.isCancelled else { throw CancellationError() }
         guard let urlString = dict["url"] as? String,
               let url = URL(string: urlString) else {
             return ["error": "无效 URL：\(dict["url"] ?? "")"]
@@ -893,9 +952,20 @@ private final class VeneraJSBridge {
             semaphore.signal()
         }
         task.resume()
-        if semaphore.wait(timeout: .now() + 25) == .timedOut {
+        let deadline = Date().addingTimeInterval(25)
+        while semaphore.wait(timeout: .now() + 0.05) == .timedOut {
+            if state.isCancelled {
+                task.cancel()
+                throw CancellationError()
+            }
+            if Date() >= deadline {
+                task.cancel()
+                return ["error": "请求超时：\(urlString)"]
+            }
+        }
+        if state.isCancelled {
             task.cancel()
-            return ["error": "请求超时：\(urlString)"]
+            throw CancellationError()
         }
         if let responseError {
             return ["error": responseError.localizedDescription]
@@ -952,9 +1022,64 @@ private final class VeneraJSBridge {
             }
             return Array(digest)
 
+        case "aes-ecb", "aes-cbc", "aes-cfb", "aes-ofb":
+            return try aesDecrypt(type: type, dict: dict)
+
+        case "rsa":
+            return try rsaDecrypt(dict)
+
         default:
             throw VeneraEngineError.unsupported("这个源用了 iOS 运行时暂不支持的加密算法：\(type)")
         }
+    }
+
+    private static func aesDecrypt(type: String, dict: [String: Any]) throws -> [UInt8] {
+        let data = bytes(from: dict["value"])
+        let key = bytes(from: dict["key"])
+        let iv = bytes(from: dict["iv"])
+        guard [16, 24, 32].contains(key.count) else {
+            throw VeneraEngineError.script("AES 密钥长度必须是 16/24/32 字节")
+        }
+        guard !data.isEmpty else { return [] }
+        if type != "aes-ecb", iv.count != 16 {
+            throw VeneraEngineError.script("AES \(type) 需要 16 字节 IV")
+        }
+
+        let aes: AES
+        switch type {
+        case "aes-ecb":
+            aes = try AES(key: Array(key), blockMode: ECB(), padding: .noPadding)
+        case "aes-cbc":
+            aes = try AES(key: Array(key), blockMode: CBC(iv: Array(iv)), padding: .noPadding)
+        case "aes-cfb":
+            aes = try AES(key: Array(key), blockMode: CFB(iv: Array(iv)), padding: .noPadding)
+        default:
+            aes = try AES(key: Array(key), blockMode: OFB(iv: Array(iv)), padding: .noPadding)
+        }
+        return try aes.decrypt(Array(data))
+    }
+
+    private static func rsaDecrypt(_ dict: [String: Any]) throws -> [UInt8] {
+        let data = bytes(from: dict["value"])
+        let keyData = bytes(from: dict["key"])
+        guard !data.isEmpty, !keyData.isEmpty else { return [] }
+
+        var error: Unmanaged<CFError>?
+        let attributes: [String: Any] = [
+            kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
+            kSecAttrKeyClass as String: kSecAttrKeyClassPrivate
+        ]
+        guard let key = SecKeyCreateWithData(keyData as CFData,
+                                             attributes as CFDictionary,
+                                             &error) else {
+            throw VeneraEngineError.script("RSA 私钥解析失败")
+        }
+        guard SecKeyIsAlgorithmSupported(key, .decrypt, .rsaEncryptionPKCS1),
+              let plain = SecKeyCreateDecryptedData(key, .rsaEncryptionPKCS1,
+                                                    data as CFData, &error) else {
+            throw VeneraEngineError.script("RSA 解密失败")
+        }
+        return Array(plain as Data)
     }
 
     private static func encoding(for type: String) -> String.Encoding {

@@ -187,7 +187,7 @@ struct NovelReaderView: View {
                     VStack {
                         Spacer()
                         Text(autoToast)
-                            .font(.system(size: 12.5))
+                            .appFont(size: 12.5)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 9)
@@ -210,7 +210,7 @@ struct NovelReaderView: View {
                         closeReader()
                     } label: {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 17, weight: .medium))
+                            .appFont(size: 17, weight: .medium)
                             .foregroundStyle(model.theme.textColor)
                             .frame(width: 40, height: 40)
                             .background(model.theme.background.opacity(0.92))
@@ -445,7 +445,7 @@ struct NovelReaderView: View {
     private var headerRow: some View {
         HStack(spacing: 8) {
             Text(model.chapterTitle)
-                .font(.system(size: 10))
+                .appFont(size: 10)
                 .foregroundStyle(model.theme.textColor.opacity(0.5))
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -453,7 +453,7 @@ struct NovelReaderView: View {
             Spacer(minLength: 8)
 
             Text("第\(model.chapterIndex + 1)/\(max(model.chapters.count, 1))章")
-                .font(.system(size: 10))
+                .appFont(size: 10)
                 .monospacedDigit()
                 .foregroundStyle(model.theme.textColor.opacity(0.4))
                 .lineLimit(1)
@@ -468,9 +468,9 @@ struct NovelReaderView: View {
         HStack(spacing: 0) {
             HStack(spacing: 3) {
                 Image(systemName: battery.symbolName)
-                    .font(.system(size: 9))
+                    .appFont(size: 9)
                 Text(battery.percentText)
-                    .font(.system(size: 9.5))
+                    .appFont(size: 9.5)
                     .monospacedDigit()
             }
             .foregroundStyle(battery.isLow
@@ -480,7 +480,7 @@ struct NovelReaderView: View {
             Spacer(minLength: 8)
 
             Text("\(model.displayPage)/\(model.pageCount)")
-                .font(.system(size: 9.5))
+                .appFont(size: 9.5)
                 .monospacedDigit()
                 .foregroundStyle(model.theme.textColor.opacity(0.4))
         }
@@ -914,12 +914,12 @@ struct NovelReaderView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(zoneTarget == .speech ? "听书区域功能" : "阅读区域功能")
-                            .font(.system(size: 16, weight: .semibold))
+                            .appFont(size: 16, weight: .semibold)
                             .foregroundStyle(.white)
                         Text(zoneTarget == .speech
                              ? "听书时点这些格子做什么"
                              : "阅读时点这些格子做什么")
-                            .font(.system(size: 11.5))
+                            .appFont(size: 11.5)
                             .foregroundStyle(.white.opacity(0.65))
                     }
                     Spacer()
@@ -927,7 +927,7 @@ struct NovelReaderView: View {
                         withAnimation(.easeInOut(duration: 0.2)) { editingZones = false }
                     } label: {
                         Text("完成")
-                            .font(.system(size: 13, weight: .semibold))
+                            .appFont(size: 13, weight: .semibold)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 15)
                             .padding(.vertical, 7)
@@ -977,10 +977,10 @@ struct NovelReaderView: View {
         } label: {
             VStack(spacing: 7) {
                 Text(zone.title)
-                    .font(.system(size: 11))
+                    .appFont(size: 11)
                     .foregroundStyle(.white.opacity(0.6))
                 Text(zoneAction(zone).title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .appFont(size: 12.5, weight: .semibold)
                     .foregroundStyle(zoneAction(zone) == .none ? Color.white.opacity(0.38) : Color.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
@@ -1457,12 +1457,12 @@ struct NovelReaderView: View {
         HStack {
             Button { closeReader() } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .medium))
+                    .appFont(size: 17, weight: .medium)
                     .foregroundStyle(chromeMuted)
                     .frame(width: 36, height: 36)
             }
             Text(model.chapterTitle)
-                .font(.system(size: 12.5))
+                .appFont(size: 12.5)
                 .foregroundStyle(chromeFaint)
                 .lineLimit(1)
 
@@ -1473,7 +1473,7 @@ struct NovelReaderView: View {
                     showToast("自动阅读已停止")
                 } label: {
                     Text(layoutMode == .scroll ? "自动滚动" : "自动 \(autoPageSeconds)s")
-                        .font(.system(size: 10.5, weight: .medium))
+                        .appFont(size: 10.5, weight: .medium)
                         .foregroundStyle(chromeMuted)
                         .padding(.horizontal, 7)
                         .frame(height: 22)
@@ -1490,7 +1490,7 @@ struct NovelReaderView: View {
                 sheet = .purifierManager
             } label: {
                 Text("净化")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .appFont(size: 11.5, weight: .semibold)
                     .foregroundStyle(model.isPurifierEnabled
                                      ? (model.theme.isDark ? chromeMuted : Palette.accentDeep)
                                      : chromeFaint)
@@ -1536,7 +1536,7 @@ struct NovelReaderView: View {
     private func sideButton(_ symbol: String, highlighted: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
+                .appFont(size: 17, weight: .medium)
                 .foregroundStyle(highlighted ? Color.white : chromeMuted)
                 .frame(width: 40, height: 40)
                 .background(highlighted ? Palette.accent : chromeFill)
@@ -1556,7 +1556,7 @@ struct NovelReaderView: View {
         VStack(spacing: 14) {
             HStack(spacing: 12) {
                 Button("上一章") { model.jump(toChapter: model.chapterIndex - 1) }
-                    .font(.system(size: 12.5))
+                    .appFont(size: 12.5)
                     .foregroundStyle(chromeMuted)
 
                 Slider(
@@ -1574,7 +1574,7 @@ struct NovelReaderView: View {
                 .tint(Palette.accent)
 
                 Button("下一章") { model.jump(toChapter: model.chapterIndex + 1) }
-                    .font(.system(size: 12.5))
+                    .appFont(size: 12.5)
                     .foregroundStyle(chromeMuted)
             }
             .padding(.horizontal, 20)
@@ -1609,8 +1609,8 @@ struct NovelReaderView: View {
     private func panelItem(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 19))
-                Text(title).font(.system(size: 10))
+                Image(systemName: symbol).appFont(size: 19)
+                Text(title).appFont(size: 10)
             }
             .foregroundStyle(chromeMuted)
             .frame(maxWidth: .infinity)

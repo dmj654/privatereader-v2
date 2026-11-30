@@ -42,13 +42,19 @@ public enum SourceHealthStatus: Equatable, Sendable {
         return false
     }
 
+    /// 没有得出结论：关闭、没有搜索规则、规则含 JS、或搜到 0 条无法继续深检。
+    public var isSkipped: Bool {
+        if case .skipped = self { return true }
+        return false
+    }
+
     /// 列表里显示的短标签。
     public var label: String {
         switch self {
         case .ok(let ms, let count):
             return "\(ms)ms · \(count) 条"
         case .okDeep(let ms, let count, let checked, let chapters):
-            return "\(ms)ms · \(count) 条 · 抽查 \(checked) 本 · \(chapters) 章"
+            return "\(ms)ms · \(count) 条 · 抽查 \(checked) 本 · \(chapters) 章 · 已验正文"
         case .partial:
             return "部分可用"
         case .timeout:
@@ -87,6 +93,11 @@ public struct SourceHealthChecker: Sendable {
                       deep: Bool = false,
                       deepSampleLimit: Int = 3) async -> SourceHealthStatus {
         guard source.enabled else { return .skipped("已关闭") }
+        // @js:/<js> 规则目前没有执行引擎。这里必须显式说明，
+        // 否则规则解析为空会被误显示成「正常 · 0 条结果」。
+        guard !source.searchRulesUseJS else {
+            return .skipped("搜索规则含 JS，当前引擎不支持")
+        }
         guard !source.searchUrl.isEmpty, !source.ruleSearch.bookList.isEmpty else {
             return .skipped("无搜索规则")
         }
@@ -208,6 +219,16 @@ public struct SourceHealthChecker: Sendable {
             return .skipped("搜索 0 条，未验证详情")
         }
 
+        if source.detailRulesUseJS {
+            return .partial("搜索正常（\(books.count) 条），但详情/目录规则含 JS，当前引擎不支持")
+        }
+        if source.contentRulesUseJS {
+            return .partial("搜索正常（\(books.count) 条），但正文规则含 JS，当前引擎不支持")
+        }
+        guard !source.ruleContent.content.isEmpty else {
+            return .partial("搜索正常（\(books.count) 条），但正文规则为空，无法验证正文")
+        }
+
         let sample = Array(books.prefix(max(1, sampleLimit)))
         var totalChapters = 0
 
@@ -229,10 +250,39 @@ public struct SourceHealthChecker: Sendable {
             } catch {
                 return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本目录打不开：\(Self.message(error))")
             }
-            guard !chapters.isEmpty else {
+            guard !chapters.isEmpty, let firstChapter = chapters.first else {
                 return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本目录为空")
             }
             totalChapters += chapters.count
+
+            do {
+                if source.isComic {
+                    let images = try await withTimeout(seconds: stageTimeout) {
+                        try await client.comicPages(source: source, chapter: firstChapter)
+                    }
+                    guard let firstImage = images.first else {
+                        return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本首图列表为空")
+                    }
+                    let reachable = await client.imageAvailable(
+                        url: firstImage,
+                        headers: client.imageHeaders(source: source),
+                        timeout: stageTimeout
+                    )
+                    guard reachable else {
+                        return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本首图打不开")
+                    }
+                } else {
+                    let text = try await withTimeout(seconds: stageTimeout) {
+                        try await client.content(source: source, chapter: firstChapter)
+                    }
+                    guard text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 10 else {
+                        return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本正文为空或过短")
+                    }
+                }
+            } catch {
+                let stage = source.isComic ? "首图" : "正文"
+                return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本\(stage)打不开：\(Self.message(error))")
+            }
         }
 
         return .okDeep(milliseconds: Int(Date().timeIntervalSince(started) * 1000),
@@ -272,12 +322,30 @@ public struct SourceHealthChecker: Sendable {
                                             timeout: stageTimeout,
                                             forceRefresh: true)
                 }
-                guard !detail.chapters.isEmpty else {
+                guard !detail.chapters.isEmpty, let firstChapter = detail.chapters.first else {
                     return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本目录为空")
                 }
                 totalChapters += detail.chapters.count
+
+                let images = try await withTimeout(seconds: stageTimeout) {
+                    try await venera.pages(source: source,
+                                           comicId: book.bookUrl,
+                                           epId: firstChapter.url,
+                                           timeout: stageTimeout)
+                }
+                guard let firstImage = images.first else {
+                    return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本首图列表为空")
+                }
+                let reachable = await client.imageAvailable(
+                    url: firstImage,
+                    headers: venera.imageHeaders,
+                    timeout: stageTimeout
+                )
+                guard reachable else {
+                    return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本首图打不开")
+                }
             } catch {
-                return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本详情打不开：\(Self.message(error))")
+                return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本详情/目录/首图打不开：\(Self.message(error))")
             }
         }
 

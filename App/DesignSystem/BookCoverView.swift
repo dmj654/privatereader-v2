@@ -24,7 +24,7 @@ struct BookCoverView: View {
                     // 书名放全，按封面高度自动缩字号；四行还放不下才截断。
                     VStack(spacing: 5) {
                         Text(book.title)
-                            .font(.system(size: 13, weight: .medium))
+                            .appFont(size: 13, weight: .medium)
                             .foregroundStyle(Color.white.opacity(0.92))
                             .multilineTextAlignment(.center)
                             .lineLimit(4)
@@ -32,7 +32,7 @@ struct BookCoverView: View {
 
                         if let author = book.author, !author.isEmpty {
                             Text(author)
-                                .font(.system(size: 9))
+                                .appFont(size: 9)
                                 .foregroundStyle(Color.white.opacity(0.6))
                                 .lineLimit(1)
                         }

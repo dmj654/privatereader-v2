@@ -39,7 +39,7 @@ struct StripReader: View {
                     }
 
                     Text("— 完 —")
-                        .font(.system(size: 12))
+                        .appFont(size: 12)
                         .foregroundStyle(Color.secondary)
                         .padding(.vertical, 28)
                 }

@@ -32,10 +32,10 @@ struct SpeechPanel: View {
         VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Text(status)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .appFont(size: 11.5, weight: .semibold)
                     .foregroundStyle(Palette.accent)
                 Text(detail)
-                    .font(.system(size: 11))
+                    .appFont(size: 11)
                     .foregroundStyle(ink.opacity(0.5))
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -57,7 +57,7 @@ struct SpeechPanel: View {
 
                 Button(action: onExit) {
                     Text("退出")
-                        .font(.system(size: 14.5, weight: .semibold))
+                        .appFont(size: 14.5, weight: .semibold)
                         .foregroundStyle(.white)
                         .frame(width: 92, height: 42)
                         .background(Palette.accent)
@@ -84,11 +84,11 @@ struct SpeechPanel: View {
                         .fill(Palette.accent)
                         .frame(width: 46, height: 46)
                     Image(systemName: isPaused || isStopped ? "play.fill" : "pause.fill")
-                        .font(.system(size: 16, weight: .bold))
+                        .appFont(size: 16, weight: .bold)
                         .foregroundStyle(.white)
                 }
                 Text(isStopped ? "继续听" : (isPaused ? "已暂停" : "播放中"))
-                    .font(.system(size: 10))
+                    .appFont(size: 10)
                     .foregroundStyle(Palette.accent)
             }
             .frame(maxWidth: .infinity)
@@ -100,10 +100,10 @@ struct SpeechPanel: View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .regular))
+                    .appFont(size: 18, weight: .regular)
                     .frame(height: 22)
                 Text(title)
-                    .font(.system(size: 10))
+                    .appFont(size: 10)
             }
             .foregroundStyle(ink.opacity(0.8))
             .frame(maxWidth: .infinity)
@@ -135,11 +135,11 @@ struct VoiceSheet: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text("语速")
-                                    .font(.system(size: 13.5))
+                                    .appFont(size: 13.5)
                                     .foregroundStyle(Palette.ink2)
                                 Spacer()
                                 Text(rateLabel)
-                                    .font(.system(size: 12))
+                                    .appFont(size: 12)
                                     .foregroundStyle(Palette.ink3)
                             }
                             Slider(value: $rate,
@@ -161,12 +161,12 @@ struct VoiceSheet: View {
                         }
 
                         Text("音色")
-                            .font(.system(size: 13.5))
+                            .appFont(size: 13.5)
                             .foregroundStyle(Palette.ink2)
 
                         if voices.isEmpty {
                             Text("系统里没有中文语音包，请到 设置 → 辅助功能 → 朗读内容 里下载")
-                                .font(.system(size: 12.5))
+                                .appFont(size: 12.5)
                                 .foregroundStyle(Palette.danger)
                         } else {
                             VStack(spacing: 0) {
@@ -178,16 +178,16 @@ struct VoiceSheet: View {
                                         HStack(spacing: 10) {
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(voice.name)
-                                                    .font(.system(size: 14))
+                                                    .appFont(size: 14)
                                                     .foregroundStyle(Palette.ink)
                                                 Text(subtitle(for: voice))
-                                                    .font(.system(size: 11))
+                                                    .appFont(size: 11)
                                                     .foregroundStyle(Palette.ink3)
                                             }
                                             Spacer(minLength: 0)
                                             if isSelected(voice) {
                                                 Image(systemName: "checkmark")
-                                                    .font(.system(size: 13, weight: .semibold))
+                                                    .appFont(size: 13, weight: .semibold)
                                                     .foregroundStyle(Palette.accent)
                                             }
                                         }
@@ -195,7 +195,7 @@ struct VoiceSheet: View {
                                         .frame(height: 52)
                                         .contentShape(Rectangle())
                                         .overlay(alignment: .bottom) {
-                                            Rectangle().fill(Color(hex: 0xF3F6F9)).frame(height: 1)
+                                            Rectangle().fill(Palette.line).frame(height: 1)
                                         }
                                     }
                                     .buttonStyle(.plain)
@@ -210,7 +210,7 @@ struct VoiceSheet: View {
                         }
 
                         Text("用的是系统语音，不联网、不上传正文。音质取决于 iOS 自带的中文语音包。")
-                            .font(.system(size: 11.5))
+                            .appFont(size: 11.5)
                             .foregroundStyle(Palette.ink3)
                     }
                     .padding(.horizontal, Spacing.xl)

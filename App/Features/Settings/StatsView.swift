@@ -42,15 +42,15 @@ struct StatsView: View {
         Card(padding: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 11.5))
+                    .appFont(size: 11.5)
                     .foregroundStyle(Palette.ink3)
                 Text(value)
-                    .font(.system(size: 18, weight: .semibold))
+                    .appFont(size: 18, weight: .semibold)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Text(detail)
-                    .font(.system(size: 10))
+                    .appFont(size: 10)
                     .foregroundStyle(Palette.ink3.opacity(0.8))
                     .lineLimit(1)
             }
@@ -63,7 +63,7 @@ struct StatsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("最近 7 天")
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .appFont(size: 13.5, weight: .semibold)
                         .foregroundStyle(Palette.ink)
                     Spacer()
                     Text("合计 \(StatsService.durationText(stats.last7Days.reduce(0) { $0 + $1.seconds }))")
@@ -76,7 +76,7 @@ struct StatsView: View {
                     ForEach(Array(stats.last7Days.enumerated()), id: \.offset) { _, slice in
                         VStack(spacing: 6) {
                             Text(slice.seconds > 0 ? shortDuration(slice.seconds) : "")
-                                .font(.system(size: 9))
+                                .appFont(size: 9)
                                 .foregroundStyle(Palette.ink3)
                                 .frame(height: 12)
 
@@ -85,7 +85,7 @@ struct StatsView: View {
                                 .frame(height: max(6, 110 * CGFloat(slice.seconds) / CGFloat(maxSeconds)))
 
                             Text(weekday(slice.day))
-                                .font(.system(size: 10))
+                                .appFont(size: 10)
                                 .foregroundStyle(Palette.ink3)
                         }
                         .frame(maxWidth: .infinity)

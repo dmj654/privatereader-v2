@@ -67,7 +67,7 @@ struct SourceSwitchSheet: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(book.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .appFont(size: 15, weight: .semibold)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
                 Text("当前共 \(book.chapterCount) 章 · 换源后进度保留")
@@ -116,7 +116,7 @@ struct SourceSwitchSheet: View {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(row.sourceName)
-                                    .font(.system(size: 14, weight: .medium))
+                                    .appFont(size: 14, weight: .medium)
                                     .foregroundStyle(Palette.ink)
                                     .lineLimit(1)
                                 Text(row.entry.lastChapter.isEmpty ? "最新章节未知" : row.entry.lastChapter)
@@ -126,7 +126,7 @@ struct SourceSwitchSheet: View {
                             }
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 11, weight: .semibold))
+                                .appFont(size: 11, weight: .semibold)
                                 .foregroundStyle(Palette.ink3)
                         }
                     }

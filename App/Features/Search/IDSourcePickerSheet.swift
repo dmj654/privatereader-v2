@@ -21,10 +21,10 @@ struct IDSourcePickerSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("选择漫画源")
-                        .font(.system(size: 20, weight: .semibold))
+                        .appFont(size: 20, weight: .semibold)
                         .foregroundStyle(Palette.ink)
                     Text("编号 \(query) 可在以下源直接打开")
-                        .font(.system(size: 13))
+                        .appFont(size: 13)
                         .foregroundStyle(Palette.ink3)
                         .lineLimit(2)
                 }
@@ -35,7 +35,7 @@ struct IDSourcePickerSheet: View {
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
+                        .appFont(size: 12, weight: .semibold)
                         .foregroundStyle(Palette.ink3)
                         .frame(width: 30, height: 30)
                         .background(Palette.surfaceAlt)
@@ -60,17 +60,17 @@ struct IDSourcePickerSheet: View {
                                         .fill(Palette.accentSoft)
                                         .frame(width: 42, height: 42)
                                     Image(systemName: "number")
-                                        .font(.system(size: 19, weight: .semibold))
+                                        .appFont(size: 19, weight: .semibold)
                                         .foregroundStyle(Palette.accent)
                                 }
 
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(source.name)
-                                        .font(.system(size: 15, weight: .medium))
+                                        .appFont(size: 15, weight: .medium)
                                         .foregroundStyle(Palette.ink)
                                         .lineLimit(1)
                                     Text(sourceSubtitle(source))
-                                        .font(.system(size: 11.5))
+                                        .appFont(size: 11.5)
                                         .foregroundStyle(Palette.ink3)
                                         .lineLimit(1)
                                 }
@@ -78,7 +78,7 @@ struct IDSourcePickerSheet: View {
                                 Spacer(minLength: 0)
 
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .appFont(size: 11, weight: .semibold)
                                     .foregroundStyle(Palette.ink3.opacity(0.7))
                             }
                             .padding(.horizontal, 13)
@@ -103,9 +103,9 @@ struct IDSourcePickerSheet: View {
             } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "square.stack.3d.up")
-                        .font(.system(size: 12, weight: .semibold))
+                        .appFont(size: 12, weight: .semibold)
                     Text("所有漫画源都试一下")
-                        .font(.system(size: 13, weight: .medium))
+                        .appFont(size: 13, weight: .medium)
                 }
                 .foregroundStyle(Palette.accent)
                 .frame(maxWidth: .infinity)
