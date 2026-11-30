@@ -1045,16 +1045,16 @@ private final class VeneraJSBridge {
             throw VeneraEngineError.script("AES \(type) 需要 16 字节 IV")
         }
 
-        let aes: AES
+        let aes: CryptoSwift.AES
         switch type {
         case "aes-ecb":
-            aes = try AES(key: Array(key), blockMode: ECB(), padding: .noPadding)
+            aes = try CryptoSwift.AES(key: Array(key), blockMode: ECB(), padding: .noPadding)
         case "aes-cbc":
-            aes = try AES(key: Array(key), blockMode: CBC(iv: Array(iv)), padding: .noPadding)
+            aes = try CryptoSwift.AES(key: Array(key), blockMode: CBC(iv: Array(iv)), padding: .noPadding)
         case "aes-cfb":
-            aes = try AES(key: Array(key), blockMode: CFB(iv: Array(iv)), padding: .noPadding)
+            aes = try CryptoSwift.AES(key: Array(key), blockMode: CFB(iv: Array(iv)), padding: .noPadding)
         default:
-            aes = try AES(key: Array(key), blockMode: OFB(iv: Array(iv)), padding: .noPadding)
+            aes = try CryptoSwift.AES(key: Array(key), blockMode: OFB(iv: Array(iv)), padding: .noPadding)
         }
         return try aes.decrypt(Array(data))
     }
