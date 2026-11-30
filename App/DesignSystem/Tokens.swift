@@ -97,7 +97,7 @@ private struct ScaledAppFont: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.appFont(size: size, weight: weight, design: design)
+        content.font(.system(size: size, weight: weight, design: design))
     }
 }
 
