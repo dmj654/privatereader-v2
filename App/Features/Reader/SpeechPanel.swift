@@ -5,7 +5,9 @@ import AVFoundation
 /// 上排管"读哪儿"——翻页、翻章、暂停；下排管"怎么读"——目录、设置、退出、人声、定时。
 /// 退出放正中做成主色胶囊：它是这一屏唯一"结束"的动作，值得被单独看见。
 struct SpeechPanel: View {
-    let isPaused: Bool
+    /// 直接观察引擎，让“播放/暂停”状态只刷新这个面板，
+    /// 不再把整个阅读页 body 跟着每句朗读重算。
+    @ObservedObject var engine: SpeechEngine
     /// 朗读队列已经结束：按钮要能重新开始，而不是显示"播放中"却点不动
     let isStopped: Bool
     let status: String
@@ -27,6 +29,8 @@ struct SpeechPanel: View {
     let onExit: () -> Void
     let onVoice: () -> Void
     let onTimer: () -> Void
+
+    private var isPaused: Bool { engine.isPaused }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -228,8 +232,15 @@ struct VoiceSheet: View {
         .onAppear {
             rate = engine.rate
             selectedVoiceID = engine.voiceIdentifier
-            // 只取一次：拖动语速时不该反复枚举系统语音
-            voices = SpeechEngine.chineseVoices()
+            guard voices.isEmpty else { return }
+            // 只取一次：拖动语速时不该反复枚举系统语音。
+            // 语音枚举放到后台，打开“人声”面板时不要在主线程等系统返回列表。
+            DispatchQueue.global(qos: .userInitiated).async {
+                let list = SpeechEngine.chineseVoices()
+                DispatchQueue.main.async {
+                    voices = list
+                }
+            }
         }
     }
 

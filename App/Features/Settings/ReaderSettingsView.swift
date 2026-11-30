@@ -32,7 +32,14 @@ struct ReaderSettingsView: View {
         .navigationTitle("阅读设置")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            if voices.isEmpty { voices = SpeechEngine.chineseVoices() }
+            if voices.isEmpty {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let list = SpeechEngine.chineseVoices()
+                    DispatchQueue.main.async {
+                        voices = list
+                    }
+                }
+            }
         }
     }
 

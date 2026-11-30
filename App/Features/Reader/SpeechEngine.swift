@@ -71,8 +71,20 @@ final class SpeechEngine: NSObject, ObservableObject {
     private var hasStartedCurrent = false
     private var stallRecoveries = 0
     private var wasInterrupted = false
+    /// 新的一句已经交给 `speak`，但还没真正进入合成器。
+    /// didFinish 里靠它判断“先别把 isSpeaking 放下，下一句马上接上”，
+    /// 避免每句都发一次 false → true，整页 SwiftUI 跟着重算两次。
+    private var pendingStart = false
     /// 被我们主动打断的那一条。它的 didCancel 不该触发"重念"，否则会和新语音打架。
     private var interruptingUtterance: AVSpeechUtterance?
+
+    /// 看门狗计时不能放在主队列：主队列被正文重排占住时，定时器本身也会迟到。
+    /// 这里只负责计时，真正查状态和恢复仍然回主线程。
+    private let watchdogQueue = DispatchQueue(label: "com.dmj.privatereader.speech.watchdog",
+                                              qos: .utility)
+    /// 进度回调可能每个字都来一次，先节流，避免把主队列塞满。
+    private var lastProgressCallbackAt = Date.distantPast
+    private var lastProgressWatchdogAt = Date.distantPast
 
     /// 每条 utterance 开口时的代次。用来识别"迟到的完成通知"：
     /// 用户在这句念完的同一瞬间翻了页，等这条 didFinish 走到主线程时，
@@ -136,6 +148,10 @@ final class SpeechEngine: NSObject, ObservableObject {
         configureAudioSession()
         configureRemoteCommands()
         observeAudioSession()
+        // 语音枚举不便宜，别等用户第一次点“听书”才在主线程做。
+        DispatchQueue.global(qos: .userInitiated).async {
+            Self.prewarmVoices()
+        }
     }
 
     private static func storedRate() -> Float {
@@ -163,6 +179,7 @@ final class SpeechEngine: NSObject, ObservableObject {
         currentText = trimmed
         speechGeneration += 1
         let generation = speechGeneration
+        pendingStart = true
 
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.rate = rate
@@ -177,13 +194,14 @@ final class SpeechEngine: NSObject, ObservableObject {
 
         let start = { [weak self] in
             guard let self, self.speechGeneration == generation else { return }
+            self.pendingStart = false
             self.activateAudioSession()
             self.startSilentKeeper()
             self.currentUtterance = utterance
             self.utteranceGenerations[ObjectIdentifier(utterance)] = generation
             self.synthesizer.speak(utterance)
-            self.isSpeaking = true
-            self.isPaused = false
+            if !self.isSpeaking { self.isSpeaking = true }
+            if self.isPaused { self.isPaused = false }
             self.lastActivityAt = Date()
             self.updateNowPlaying()
         }
@@ -212,14 +230,16 @@ final class SpeechEngine: NSObject, ObservableObject {
 
         // 启动看门狗：3 秒还不开口，就是引擎坏了
         let startItem = DispatchWorkItem { [weak self] in
-            guard let self,
-                  self.speechGeneration == generation,
-                  self.isPlaybackRequested,
-                  !self.hasStartedCurrent else { return }
-            self.recoverFromStall()
+            DispatchQueue.main.async {
+                guard let self,
+                      self.speechGeneration == generation,
+                      self.isPlaybackRequested,
+                      !self.hasStartedCurrent else { return }
+                self.recoverFromStall()
+            }
         }
         startWatchdog = startItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: startItem)
+        watchdogQueue.asyncAfter(deadline: .now() + 2.0, execute: startItem)
 
         armFinishWatchdog(for: text, generation: generation)
     }
@@ -231,33 +251,44 @@ final class SpeechEngine: NSObject, ObservableObject {
         // 中文按每秒 4 字估，留 1.8 倍余量
         let expected = min(max(Double(text.count) / 4.0, 5), 90)
         let finishItem = DispatchWorkItem { [weak self] in
-            guard let self,
-                  self.speechGeneration == generation,
-                  self.isPlaybackRequested,
-                  self.isSpeaking,
-                  !self.isPaused else { return }
-            self.recoverFromStall()
+            DispatchQueue.main.async {
+                guard let self,
+                      self.speechGeneration == generation,
+                      self.isPlaybackRequested,
+                      self.isSpeaking,
+                      !self.isPaused else { return }
+                self.recoverFromStall()
+            }
         }
         finishWatchdog = finishItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + expected * 1.4 + 6, execute: finishItem)
+        watchdogQueue.asyncAfter(deadline: .now() + expected * 1.4 + 6, execute: finishItem)
     }
 
     /// 进度心跳：合成器每准备念一段文字就会回调一次 willSpeakRange。
-    /// 只要还在推进，就把看门狗往后推；8 秒没有新进度，就是真的卡住了。
+    /// 只要还在推进，就把看门狗往后推；6 秒没有新进度，就是真的卡住了。
     ///
-    /// 之前只用"按字数估算总时长"来兜底，一句 2 个字的短句要等十几秒才判定卡死，
-    /// 用户体感就是"读到这儿就不动了"。
-    private func armProgressWatchdog() {
+    /// 两个节流：
+    /// - 进度回调本身最多 0.5 秒派发一次主线程；
+    /// - 看门狗最多 2 秒重建一次，避免每个字都 cancel/alloc 一个 DispatchWorkItem。
+    private func armProgressWatchdog(force: Bool = false) {
+        let now = Date()
+        if !force, now.timeIntervalSince(lastProgressWatchdogAt) < 2.0 { return }
+        lastProgressWatchdogAt = now
+
         finishWatchdog?.cancel()
+        let generation = speechGeneration
         let item = DispatchWorkItem { [weak self] in
-            guard let self,
-                  self.isPlaybackRequested,
-                  self.isSpeaking,
-                  !self.isPaused else { return }
-            self.recoverFromStall()
+            DispatchQueue.main.async {
+                guard let self,
+                      self.speechGeneration == generation,
+                      self.isPlaybackRequested,
+                      self.isSpeaking,
+                      !self.isPaused else { return }
+                self.recoverFromStall()
+            }
         }
         finishWatchdog = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: item)
+        watchdogQueue.asyncAfter(deadline: .now() + 6, execute: item)
     }
 
     private func recoverFromStall() {
@@ -266,8 +297,10 @@ final class SpeechEngine: NSObject, ObservableObject {
 
         let text = currentText
         rebuildSynthesizer()
-        isSpeaking = false
-        isPaused = false
+        if isSpeaking { isSpeaking = false }
+        if isPaused { isPaused = false }
+        pendingStart = false
+        lastProgressWatchdogAt = .distantPast
 
         guard stallRecoveries <= 3, let text else {
             // 重建三次仍不行就停手，别无限重试把电耗光
@@ -284,12 +317,15 @@ final class SpeechEngine: NSObject, ObservableObject {
         finishWatchdog?.cancel()
         interruptingUtterance = nil
         currentUtterance = nil
+        pendingStart = false
         utteranceGenerations.removeAll()
         stopSilentKeeper()
         synthesizer.stopSpeaking(at: .immediate)
         synthesizer.delegate = nil
         synthesizer = AVSpeechSynthesizer()
         synthesizer.delegate = self
+        lastProgressCallbackAt = .distantPast
+        lastProgressWatchdogAt = .distantPast
     }
 
     // MARK: 音频中断
@@ -305,6 +341,10 @@ final class SpeechEngine: NSObject, ObservableObject {
                            selector: #selector(handleMediaServicesReset),
                            name: AVAudioSession.mediaServicesWereResetNotification,
                            object: nil)
+        center.addObserver(self,
+                           selector: #selector(handleRouteChange(_:)),
+                           name: AVAudioSession.routeChangeNotification,
+                           object: nil)
     }
 
     @objc private func handleInterruption(_ note: Notification) {
@@ -313,29 +353,70 @@ final class SpeechEngine: NSObject, ObservableObject {
 
         switch type {
         case .began:
-            // 系统已接管音频；这里只做标记，主动 stop 反而更难恢复
+            // 系统已接管音频；这里只做标记，主动 stop 反而更难恢复。
+            // UI 先切到暂停，避免来电几分钟里一直显示“正在朗读”。
             wasInterrupted = true
             isSessionActive = false
+            if isSpeaking, !isPaused {
+                isPaused = true
+                startWatchdog?.cancel()
+                finishWatchdog?.cancel()
+                updateNowPlaying()
+            }
         case .ended:
             guard wasInterrupted else { return }
             wasInterrupted = false
             guard isPlaybackRequested else { return }
 
+            let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+            guard options.contains(.shouldResume) else {
+                // 系统明确说不要自动恢复：保持暂停，等用户点播放。
+                // 之前无条件 continueSpeaking，通话后会出现“没声但状态是播放中”。
+                if !isPaused {
+                    isPaused = true
+                    updateNowPlaying()
+                }
+                return
+            }
+
             activateAudioSession()
             startSilentKeeper()
-            if !synthesizer.isSpeaking, let text = currentText {
+            if synthesizer.isPaused || isPaused {
+                resume()
+            } else if !synthesizer.isSpeaking, let text = currentText {
                 // 被来电等打断后合成器已经没了当前这句，重念它
                 speak(text)
-            } else if isPaused {
-                synthesizer.continueSpeaking()
             }
         @unknown default:
             break
         }
     }
 
+    @objc private func handleRouteChange(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
+        isSessionActive = false
+        guard isPlaybackRequested else { return }
+
+        switch reason {
+        case .oldDeviceUnavailable, .newDeviceAvailable,
+             .routeConfigurationChange, .override:
+            // 耳机拔出/蓝牙断开时系统会打断当前合成器。重新激活会话并接着念，
+            // 否则要等 6 秒看门狗才发现没声。
+            activateAudioSession()
+            startSilentKeeper()
+            if !synthesizer.isSpeaking, !isPaused, let text = currentText {
+                speak(text)
+            }
+        default:
+            break
+        }
+    }
+
     @objc private func handleMediaServicesReset() {
         guard isPlaybackRequested else { return }
+        isSessionActive = false
         rebuildSynthesizer()
         if let text = currentText { speak(text) }
     }
@@ -343,7 +424,7 @@ final class SpeechEngine: NSObject, ObservableObject {
     func pause() {
         guard synthesizer.isSpeaking, !synthesizer.isPaused else { return }
         synthesizer.pauseSpeaking(at: .word)
-        isPaused = true
+        if !isPaused { isPaused = true }
         // 暂停期间没有 didFinish，看门狗必须停掉，否则会被当成"卡死"重念
         startWatchdog?.cancel()
         finishWatchdog?.cancel()
@@ -351,9 +432,19 @@ final class SpeechEngine: NSObject, ObservableObject {
     }
 
     func resume() {
-        guard synthesizer.isPaused else { return }
-        synthesizer.continueSpeaking()
-        isPaused = false
+        guard isPlaybackRequested else { return }
+        if synthesizer.isPaused {
+            synthesizer.continueSpeaking()
+        } else if !synthesizer.isSpeaking, let text = currentText {
+            // 来电/路由变化后合成器可能已经把当前句丢掉，UI 仍是暂停态。
+            // 这时 continueSpeaking 没有对象，必须重新念当前句。
+            speak(text)
+            return
+        } else if !synthesizer.isSpeaking {
+            return
+        }
+        // 系统自己已经恢复出声、但我们还挂着暂停态时，也要把 UI 状态清掉。
+        if isPaused { isPaused = false }
         // 恢复后重新计一次（按整句估算，只会多给时间，不会误判）
         if let text = currentText {
             armFinishWatchdog(for: text, generation: speechGeneration)
@@ -373,21 +464,29 @@ final class SpeechEngine: NSObject, ObservableObject {
         finishWatchdog = nil
         hasStartedCurrent = false
         stallRecoveries = 0
+        pendingStart = false
+        lastProgressCallbackAt = .distantPast
+        lastProgressWatchdogAt = .distantPast
         currentText = nil
         interruptingUtterance = nil
         currentUtterance = nil
         utteranceGenerations.removeAll()
         stopSilentKeeper()
         synthesizer.stopSpeaking(at: .immediate)
-        isSpeaking = false
-        isPaused = false
+        if isSpeaking { isSpeaking = false }
+        if isPaused { isPaused = false }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
+        nowPlayingSignature = nil
     }
 
     // MARK: 音色
 
     static func chineseVoices() -> [AVSpeechSynthesisVoice] {
+        cachedChineseVoices
+    }
+
+    private static let cachedChineseVoices: [AVSpeechSynthesisVoice] = {
         let voices = AVSpeechSynthesisVoice.speechVoices()
             .filter { $0.language.hasPrefix("zh") }
         // 质量高的排前面：premium > enhanced > default
@@ -397,13 +496,18 @@ final class SpeechEngine: NSObject, ObservableObject {
             }
             return lhs.name < rhs.name
         }
-    }
+    }()
 
     /// 缓存一次。`speechVoices()` 在 iOS 上要枚举系统语音，每句都调会拖慢开口。
     private static let cachedDefaultVoice: AVSpeechSynthesisVoice? = {
-        let voices = chineseVoices()
+        let voices = cachedChineseVoices
         return voices.first { $0.language == "zh-CN" } ?? voices.first
     }()
+
+    static func prewarmVoices() {
+        _ = cachedDefaultVoice
+        _ = cachedChineseVoices
+    }
 
     static func defaultChineseVoice() -> AVSpeechSynthesisVoice? {
         cachedDefaultVoice
@@ -436,14 +540,20 @@ final class SpeechEngine: NSObject, ObservableObject {
     /// 用最小字段集：title / artist / album / 播放速率。
     /// 之前塞了 IsLiveStream 和 MediaType，反而可能让系统判断成"非媒体"，锁屏不画卡片。
     /// iOS 16 还要求 playbackState，否则系统不认这个 App 正在播。
-    private func updateNowPlaying() {
+    private func updateNowPlaying(force: Bool = false) {
         let center = MPNowPlayingInfoCenter.default()
 
         guard isSpeaking else {
             center.nowPlayingInfo = nil
             center.playbackState = .stopped
+            nowPlayingSignature = nil
             return
         }
+
+        let artworkID = nowPlayingArtwork.map { String(ObjectIdentifier($0).hashValue) } ?? "nil"
+        let signature = "\(nowPlayingTitle)|\(nowPlayingSubtitle)|\(isSpeaking)|\(isPaused)|\(artworkID)"
+        guard force || signature != nowPlayingSignature else { return }
+        nowPlayingSignature = signature
 
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: nowPlayingTitle,
@@ -461,9 +571,11 @@ final class SpeechEngine: NSObject, ObservableObject {
 
     private var nowPlayingTitle: String = "私阅读"
     private var nowPlayingSubtitle: String = "朗读中"
+    private var nowPlayingSignature: String?
     var nowPlayingArtwork: MPMediaItemArtwork?
 
     func updateMetadata(title: String, subtitle: String) {
+        guard title != nowPlayingTitle || subtitle != nowPlayingSubtitle else { return }
         nowPlayingTitle = title
         nowPlayingSubtitle = subtitle
         updateNowPlaying()
@@ -472,7 +584,7 @@ final class SpeechEngine: NSObject, ObservableObject {
     /// 切后台 / 锁屏前再刷一次。有的系统版本会在 App 进入后台时丢掉 Now Playing 信息，
     /// 出一次声音就让系统重新认领这张卡片。
     func refreshNowPlaying() {
-        updateNowPlaying()
+        updateNowPlaying(force: true)
     }
 
     /// 锁屏封面。没有封面时锁屏只有一行书名，有封面才像"正在播放"。
@@ -527,10 +639,10 @@ extension SpeechEngine: AVSpeechSynthesizerDelegate {
             self.startWatchdog?.cancel()
             self.hasStartedCurrent = true
             self.stallRecoveries = 0
-            self.isSpeaking = true
+            if !self.isSpeaking { self.isSpeaking = true }
             self.lastActivityAt = Date()
-            self.isPaused = false
-            self.armProgressWatchdog()
+            if self.isPaused { self.isPaused = false }
+            self.armProgressWatchdog(force: true)
             self.updateNowPlaying()
         }
     }
@@ -538,12 +650,18 @@ extension SpeechEngine: AVSpeechSynthesizerDelegate {
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                            willSpeakRangeOfSpeechString characterRange: NSRange,
                            utterance: AVSpeechUtterance) {
+        // 进度回调可能每个字都来。先按 0.5 秒节流，别把主队列塞满；
+        // 真正需要精确的“6 秒没进度”由下面的看门狗负责。
+        let now = Date()
+        guard now.timeIntervalSince(lastProgressCallbackAt) >= 0.5 else { return }
+        lastProgressCallbackAt = now
+
         DispatchQueue.main.async {
             guard utterance === self.currentUtterance else { return }
             // 有进度就说明没卡，把看门狗往后推
             self.hasStartedCurrent = true
             self.stallRecoveries = 0
-            self.lastActivityAt = Date()
+            self.lastActivityAt = now
             self.armProgressWatchdog()
         }
     }
@@ -555,19 +673,36 @@ extension SpeechEngine: AVSpeechSynthesizerDelegate {
             guard utterance === self.currentUtterance else { return }
             self.startWatchdog?.cancel()
             self.finishWatchdog?.cancel()
-            self.isSpeaking = false
             self.currentUtterance = nil
             self.lastActivityAt = Date()
+            self.pendingStart = false
 
             // 这条通知是否还属于最新的一次开口？用户翻页/跳章会触发新的 speak，
             // 代次已经变了，旧回调不能再推进队列。
             let generation = self.utteranceGenerations.removeValue(forKey: ObjectIdentifier(utterance))
-            guard generation == self.speechGeneration else { return }
+            guard generation == self.speechGeneration else {
+                if !self.pendingStart,
+                   self.currentUtterance == nil,
+                   self.isSpeaking {
+                    self.isSpeaking = false
+                }
+                return
+            }
 
             // 已经 stop 过就不要再接下一句。退出阅读器时最怕这个：
             // 用户已经回到书架，声音却从下一章重新冒出来。
             guard self.isPlaybackRequested else { return }
             self.onFinishUtterance?()
+
+            // 正常连播时下一句已经在 pendingStart / currentUtterance 里，
+            // 不要先把 isSpeaking 放成 false 再抬回 true——那会让整页白白重算两次。
+            // 只有回调没有接上下一句（真到结尾、或等手动翻页）才落到停止态。
+            if !self.pendingStart,
+               self.currentUtterance == nil,
+               !self.synthesizer.isSpeaking,
+               self.isSpeaking {
+                self.isSpeaking = false
+            }
         }
     }
 
@@ -587,8 +722,8 @@ extension SpeechEngine: AVSpeechSynthesizerDelegate {
                 return
             }
             guard utterance === self.currentUtterance else { return }
-            self.isSpeaking = false
-            self.isPaused = false
+            if self.isSpeaking { self.isSpeaking = false }
+            if self.isPaused { self.isPaused = false }
             self.lastActivityAt = Date()
             self.startWatchdog?.cancel()
             self.finishWatchdog?.cancel()

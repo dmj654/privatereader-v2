@@ -35,6 +35,7 @@ final class NovelReaderViewModel: ObservableObject {
     /// 表现为读到这儿就停住；合并后就不会出现极短的一条。
     private var speechUnits: [SpeechSentence] = []
     private var speechSentenceKey: CacheKey?
+    private var speechPrewarmKey: CacheKey?
 
     @Published private(set) var chapters: [NovelChapter] = []
     @Published var chapterIndex: Int = 0
@@ -303,9 +304,26 @@ final class NovelReaderViewModel: ObservableObject {
         }
         let range = pageRanges[pageIndex]
         guard let page = pageSlice(attributed, range) else { return attributed }
-        applySpeechHighlight(to: page, pageRange: range)
         return page
     }
+
+    /// 当前朗读句与这一页的交集，转成页内 UTF-16 偏移。
+    /// 高亮由 ReaderTextView 用 textStorage 增量加，不再把整页 rich text 重设一遍。
+    var currentPageSpeechHighlight: NSRange? {
+        guard pageRanges.indices.contains(pageIndex),
+              let sentence = speechQueue?.current else { return nil }
+        let pageRange = pageRanges[pageIndex]
+        let overlap = NSIntersectionRange(sentence.range, pageRange)
+        guard overlap.length > 0 else { return nil }
+        let local = NSRange(location: overlap.location - pageRange.location,
+                            length: overlap.length)
+        guard local.location >= 0, local.location + local.length <= pageRange.length else {
+            return nil
+        }
+        return local
+    }
+
+    var speechHighlightUIColor: UIColor { speechHighlightColor }
 
     /// 滚动模式用整章富文本；不能拿 currentPageText，否则滚动模式只会滚一页。
     var fullChapterText: NSAttributedString? {
@@ -375,19 +393,6 @@ final class NovelReaderViewModel: ObservableObject {
         theme.isDark
             ? UIColor(white: 1, alpha: 0.16)
             : UIColor(red: 0.72, green: 0.36, blue: 0.24, alpha: 0.14)
-    }
-
-    private func applySpeechHighlight(to page: NSMutableAttributedString, pageRange: NSRange) {
-        // 用朗读队列里的句子，而不是原始切句结果：
-        // 页首把句子切成两半时，队列里存的是"从页首开始"的截断句，高亮才对得上。
-        guard let sentence = speechQueue?.current else { return }
-
-        let overlap = NSIntersectionRange(sentence.range, pageRange)
-        guard overlap.length > 0 else { return }
-
-        let local = NSRange(location: overlap.location - pageRange.location, length: overlap.length)
-        guard local.location >= 0, local.location + local.length <= page.length else { return }
-        page.addAttribute(.backgroundColor, value: speechHighlightColor, range: local)
     }
 
     // MARK: 翻页
@@ -577,13 +582,7 @@ final class NovelReaderViewModel: ObservableObject {
     /// 不截断就会从上一页念起（听感错位），跳到下一句又会漏掉眼前这半句。
     func prepareSpeech(startAtCurrentPage: Bool = true) -> String? {
         guard let attributed = chapterAttributed(), attributed.length > 0 else { return nil }
-        let key = CacheKey(
-            chapter: chapterIndex,
-            style: style,
-            theme: theme.rawValue,
-            purifyEnabled: purifier.isEnabled,
-            purifyRules: purifier.rules.joined(separator: "|")
-        )
+        let key = speechCacheKey()
 
         if speechSentenceKey != key || speechSentences.isEmpty {
             speechSentences = SentenceSplitter.split(attributed.string)
@@ -639,6 +638,44 @@ final class NovelReaderViewModel: ObservableObject {
         // 同步只会在句子跨页时把刚翻过去的那一页又拉回上一页。
         // 自动往下念时的翻页由 advanceSpeechText 内部的 sync 负责。
         return speechQueue?.current?.text
+    }
+
+    private func speechCacheKey() -> CacheKey {
+        CacheKey(
+            chapter: chapterIndex,
+            style: style,
+            theme: theme.rawValue,
+            purifyEnabled: purifier.isEnabled,
+            purifyRules: purifier.rules.joined(separator: "|")
+        )
+    }
+
+    /// 章节刚加载完就在后台切句，用户点“听书”时不用再在主线程扫整章。
+    /// 只预热、不改队列；真正开始朗读仍然走 prepareSpeech。
+    func prewarmSpeech() {
+        guard speechSentences.isEmpty, speechSentenceKey == nil else { return }
+        guard let attributed = chapterAttributed(), attributed.length > 0 else { return }
+        let key = speechCacheKey()
+        guard key != speechPrewarmKey else { return }
+        speechPrewarmKey = key
+        let text = attributed.string
+
+        DispatchQueue.global(qos: .utility).async {
+            let sentences = SentenceSplitter.split(text)
+            let units = Self.mergeShortSentences(sentences)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                guard self.speechSentences.isEmpty,
+                      self.speechSentenceKey == nil,
+                      self.speechCacheKey() == key else {
+                    if self.speechPrewarmKey == key { self.speechPrewarmKey = nil }
+                    return
+                }
+                self.speechSentences = sentences
+                self.speechUnits = units
+                self.speechSentenceKey = key
+            }
+        }
     }
 
     /// 念下一句。返回 nil 表示本章念完了。

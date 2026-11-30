@@ -62,6 +62,10 @@ struct ReaderTextView: UIViewRepresentable {
     var onTapAt: ((CGPoint, CGSize) -> Void)?
     var onSelectionChanged: ((String) -> Void)?
     var onSelectionAction: ((ReaderSelectionAction, String) -> Void)?
+    /// 朗读高亮不再烘进 attributedText：每句只改这一段背景色，
+    /// 避免整页 UITextView 重新排版，也避免长按选区被清掉。
+    var highlightRange: NSRange? = nil
+    var highlightColor: UIColor? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -84,12 +88,30 @@ struct ReaderTextView: UIViewRepresentable {
             tap.cancelsTouchesInView = false
             view.addGestureRecognizer(tap)
         }
+        view.attributedText = attributedText
+        context.coordinator.applyHighlight(to: view,
+                                           range: highlightRange,
+                                           color: highlightColor,
+                                           force: true)
         return view
     }
 
     func updateUIView(_ view: ReaderSelectableTextView, context: Context) {
         context.coordinator.parent = self
-        view.attributedText = attributedText
+        // 这句判断是听书流畅度的关键：朗读状态每句都会让 SwiftUI 重算 body，
+        // 但页面正文并没有变。无条件重设 attributedText 会整页重排、清掉选区。
+        let textChanged = !view.attributedText.isEqual(to: attributedText)
+        if textChanged {
+            let selection = view.selectedRange
+            view.attributedText = attributedText
+            let length = view.textStorage.length
+            if selection.location != NSNotFound,
+               selection.location + selection.length <= length {
+                view.selectedRange = selection
+            } else {
+                view.selectedRange = NSRange(location: 0, length: 0)
+            }
+        }
         view.backgroundColor = background
         view.textContainerInset = textInsets
         view.isSelectable = isInteractive
@@ -98,16 +120,53 @@ struct ReaderTextView: UIViewRepresentable {
             context.coordinator.lastDismissToken = dismissToken
             view.selectedRange = NSRange(location: 0, length: 0)
         }
+        context.coordinator.applyHighlight(to: view,
+                                           range: highlightRange,
+                                           color: highlightColor,
+                                           force: textChanged)
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ReaderTextView
         var lastDismissToken = 0
+        private var lastHighlightRange: NSRange?
+        private var lastHighlightColor: UIColor?
         private var suppressNextTap = false
 
         init(_ parent: ReaderTextView) {
             self.parent = parent
             self.lastDismissToken = parent.dismissToken
+        }
+
+        /// 只改高亮那一段的背景色，不碰正文和选区。
+        func applyHighlight(to view: UITextView,
+                            range: NSRange?,
+                            color: UIColor?,
+                            force: Bool) {
+            guard force
+                    || range != lastHighlightRange
+                    || color != lastHighlightColor else { return }
+
+            let length = view.textStorage.length
+            view.textStorage.beginEditing()
+            if let old = lastHighlightRange,
+               old.location != NSNotFound,
+               old.length > 0,
+               old.location + old.length <= length {
+                view.textStorage.removeAttribute(.backgroundColor, range: old)
+            }
+            if let range,
+               range.location != NSNotFound,
+               range.length > 0,
+               range.location + range.length <= length,
+               let color {
+                view.textStorage.addAttribute(.backgroundColor, value: color, range: range)
+                lastHighlightRange = range
+            } else {
+                lastHighlightRange = nil
+            }
+            lastHighlightColor = color
+            view.textStorage.endEditing()
         }
 
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {

@@ -227,12 +227,20 @@ struct NovelReaderView: View {
             .onAppear { viewWidth = proxy.size.width }
             .onChange(of: proxy.size) { viewWidth = $0.width }
             .onChange(of: model.isLoading) { loading in
-                if !loading { revealContentIfNeeded() }
+                if !loading {
+                    revealContentIfNeeded()
+                    model.prewarmSpeech()
+                }
+            }
+            .onChange(of: model.pageRanges) { _ in
+                // 章节正文与分页刚算好，后台先把朗读句子切出来。
+                model.prewarmSpeech()
             }
             .onChange(of: model.pageIndex) { _ in scheduleSpeechResumeCheck() }
             .onChange(of: model.chapterIndex) { _ in
                 scrollResetToken += 1
                 scrollProgress = 0
+                model.prewarmSpeech()
                 scheduleSpeechResumeCheck()
             }
             .onChange(of: layoutRaw) { _ in
@@ -253,7 +261,10 @@ struct NovelReaderView: View {
             model.attach(preferences: prefs)
             configurePurifier(for: model.book)
             model.load()
-            if !model.isLoading { revealContentIfNeeded() }
+            if !model.isLoading {
+                revealContentIfNeeded()
+                model.prewarmSpeech()
+            }
         }
         // 切后台也落一次盘：用户常常按 Home 键离开，而不是点返回。
         .onChange(of: scenePhase) { phase in
@@ -420,7 +431,10 @@ struct NovelReaderView: View {
             ZStack {
                 ZStack {
                     // 正在读的这一页
-                    pageLayer(model.currentPageText, interactive: true)
+                    pageLayer(model.currentPageText,
+                              interactive: true,
+                              highlight: model.currentPageSpeechHighlight,
+                              highlightColor: model.speechHighlightUIColor)
                         .offset(x: contentOffset)
 
                     // 下一页提前画好，跟着一起动，中间不会露白
@@ -488,7 +502,10 @@ struct NovelReaderView: View {
         .frame(height: 25)
     }
 
-    private func pageLayer(_ text: NSAttributedString, interactive: Bool) -> some View {
+    private func pageLayer(_ text: NSAttributedString,
+                           interactive: Bool,
+                           highlight: NSRange? = nil,
+                           highlightColor: UIColor? = nil) -> some View {
         GeometryReader { content in
             ZStack {
                 // 页边距里的点击落在这里；正文区域由 UITextView 自己接收，
@@ -515,7 +532,9 @@ struct NovelReaderView: View {
                         )
                     },
                     onSelectionChanged: selectionChanged,
-                    onSelectionAction: handleSelectionAction
+                    onSelectionAction: handleSelectionAction,
+                    highlightRange: highlight,
+                    highlightColor: highlightColor
                 )
                 .padding(.horizontal, model.style.marginHorizontal)
                 .padding(.top, model.style.marginTop)
@@ -1033,11 +1052,8 @@ struct NovelReaderView: View {
         speech.updateMetadata(title: model.book.title, subtitle: model.chapterTitle)
         speech.speak(text)
         // 封面要在出声之后设置：setArtwork 会刷新 Now Playing，
-        // 还没出声时刷新会把卡片清掉。
-        if let url = env.library.absoluteCoverURL(for: model.book),
-           let image = UIImage(contentsOfFile: url.path) {
-            speech.setArtwork(image)
-        }
+        // 还没出声时刷新会把卡片清掉。解码放到后台，别在首句开口时抢主线程。
+        loadSpeechArtwork()
         // 点听书 = 进入听书模式：菜单只剩底部的朗读面板，
         // 点中间控制的是面板显隐，不再弹阅读菜单。
         mode = .listening
@@ -1134,9 +1150,11 @@ struct NovelReaderView: View {
                 scheduleSpeechResumeCheck(after: 0.8)
                 return
             }
-            // 正在念就交给引擎自己的进度看门狗，别插话；
+            // 正在念就交给引擎自己的进度看门狗，别插话，更不要每 0.6 秒自调度一次。
+            // 之前这里会一直自续，整个听书过程都在主队列上空转。
+            guard !speech.isSpeaking else { return }
             // 刚念完不足 1.2 秒也别急着重念——"就回去了。"这种短句会被读第二遍。
-            guard !speech.isSpeaking, speech.idleSeconds > 1.2 else {
+            guard speech.idleSeconds > 1.2 else {
                 scheduleSpeechResumeCheck(after: 0.6)
                 return
             }
@@ -1167,10 +1185,7 @@ struct NovelReaderView: View {
         wireSpeechCallbacks()
         speech.updateMetadata(title: model.book.title, subtitle: model.chapterTitle)
         speech.speak(text)
-        if let url = env.library.absoluteCoverURL(for: model.book),
-           let image = UIImage(contentsOfFile: url.path) {
-            speech.setArtwork(image)
-        }
+        loadSpeechArtwork()
     }
 
     private func speakPreviousSentence() {
@@ -1203,7 +1218,7 @@ struct NovelReaderView: View {
         pendingSentenceWork?.cancel()
 
         let work = DispatchWorkItem {
-            guard let text = pendingSentenceText else { return }
+            guard let text = pendingSentenceText, speech.isActive else { return }
             pendingSentenceText = nil
             speech.updateMetadata(title: model.book.title, subtitle: model.chapterTitle)
             speech.speak(text)
@@ -1224,11 +1239,32 @@ struct NovelReaderView: View {
     private func stopSpeech() {
         speechRealignWork?.cancel()
         speechRealignWork = nil
+        speechResumeWork?.cancel()
+        speechResumeWork = nil
+        pendingSentenceWork?.cancel()
+        pendingSentenceWork = nil
+        pendingSentenceText = nil
         speech.stop()
         sleepWorkItem?.cancel()
         sleepWorkItem = nil
         sleepMinutes = nil
         model.endSpeech()
+    }
+
+    /// 锁屏封面异步解码。首句已经开口，封面晚一点到没关系；
+    /// 在主线程 UIImage(contentsOfFile:) 反而会把开口和界面一起卡住。
+    private func loadSpeechArtwork() {
+        guard let url = env.library.absoluteCoverURL(for: model.book) else {
+            speech.setArtwork(nil)
+            return
+        }
+        let engine = speech
+        DispatchQueue.global(qos: .utility).async {
+            guard let image = UIImage(contentsOfFile: url.path) else { return }
+            DispatchQueue.main.async {
+                engine.setArtwork(image)
+            }
+        }
     }
 
     // MARK: 自动阅读
@@ -1408,7 +1444,7 @@ struct NovelReaderView: View {
 
     private var speechPanel: some View {
         SpeechPanel(
-            isPaused: speech.isPaused,
+            engine: speech,
             isStopped: !model.isSpeechPrepared,
             status: model.speechStatusText,
             detail: sleepLabel ?? model.speechDetailText,
