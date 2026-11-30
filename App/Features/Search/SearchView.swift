@@ -409,7 +409,15 @@ struct SearchView: View {
                         .foregroundStyle(Palette.ink3)
                         .multilineTextAlignment(.center)
                         .padding(.top, 20)
-                } else if model.canLoadMore {
+                } else {
+                    if let message = model.loadMoreMessage {
+                        Text(message)
+                            .font(Typo.micro)
+                            .foregroundStyle(Palette.ink3)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 6)
+                    }
+                    if model.canLoadMore {
                     Button {
                         model.loadMore(env: env)
                     } label: {

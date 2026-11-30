@@ -22,6 +22,7 @@ struct SourcesView: View {
     @State private var checkedCount = 0
     @State private var activeBatchTotal = 0
     @State private var checkTask: Task<Void, Never>?
+    @State private var batchToken = UUID()
     @State private var selectionMode = false
     @State private var selectedIDs: Set<String> = []
     @State private var confirmDeleteSelected = false
@@ -46,7 +47,7 @@ struct SourcesView: View {
     }
 
     enum HealthFilter: String, CaseIterable, Identifiable {
-        case all, ok, partial, failed, unverified, disabled
+        case all, ok, partial, failed, timeout, unverified, disabled
 
         var id: String { rawValue }
         var title: String {
@@ -55,6 +56,7 @@ struct SourcesView: View {
             case .ok: return "正常"
             case .partial: return "部分可用"
             case .failed: return "失败"
+            case .timeout: return "超时"
             case .unverified: return "未验证/不支持"
             case .disabled: return "已关闭"
             }
@@ -100,6 +102,9 @@ struct SourcesView: View {
             case .failed:
                 guard source.enabled else { return false }
                 return health[source.id]?.isDefiniteFailure == true
+            case .timeout:
+                guard source.enabled else { return false }
+                return health[source.id]?.isTimeout == true
             case .unverified:
                 guard source.enabled else { return false }
                 return health[source.id] == nil || health[source.id]?.isSkipped == true
@@ -178,7 +183,7 @@ struct SourcesView: View {
             Button("开始深度检测") { checkAllDeep() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("会对当前分类里启用的 \(enabledCount) 条源逐条检查搜索、前 3 本书的详情和目录，\(enabledCount > 0 ? deepEstimateText : "没有启用的源")。这不是快速检测，检测中可从菜单点「停止检测」，已测出的结果会保留。")
+            Text("会对当前分类里启用的 \(enabledCount) 条源逐条检查搜索、前 3 本书的详情和目录，并抽查正文/首图，\(enabledCount > 0 ? deepEstimateText : "没有启用的源")。这不是快速检测，检测中可从菜单点「停止检测」，已测出的结果会保留。")
         }
         .onAppear(perform: reload)
     }
@@ -760,6 +765,7 @@ struct SourcesView: View {
     private func startBatch(_ targets: [BookSource], deep: Bool = false) {
         // 检测中再点 = 停止
         if isCheckingAll {
+            batchToken = UUID()
             checkTask?.cancel()
             checkTask = nil
             isCheckingAll = false
@@ -771,6 +777,8 @@ struct SourcesView: View {
 
         guard !targets.isEmpty else { return }
 
+        let token = UUID()
+        batchToken = token
         isCheckingAll = true
         checkedCount = 0
         activeBatchTotal = targets.count
@@ -807,6 +815,9 @@ struct SourcesView: View {
                         break
                     }
                     await MainActor.run {
+                        // 旧批次可能在新批次开始后才结束；只允许当前 token 写状态，
+                        // 否则旧批次会把新批次的进度和按钮状态清掉。
+                        guard batchToken == token else { return }
                         if let status {
                             health[id] = status
                             if let source = byID[id] { record(status, for: source) }
@@ -831,6 +842,7 @@ struct SourcesView: View {
             }
 
             await MainActor.run {
+                guard batchToken == token else { return }
                 isCheckingAll = false
                 checkTask = nil
                 // 取消时不要弹汇总

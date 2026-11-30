@@ -54,6 +54,7 @@ final class SearchViewModel: ObservableObject {
     @Published private(set) var hasSearched = false
     @Published private(set) var loadedPages = 0
     @Published private(set) var canLoadMore = false
+    @Published private(set) var loadMoreMessage: String?
     @Published private(set) var sourceNames: [String: String] = [:]
     /// 输入数字后，声明了 idMatch 且匹配这个编号的漫画源。
     /// 非空时搜索页弹出“选择漫画源”，用户选一个再开始搜。
@@ -180,6 +181,7 @@ final class SearchViewModel: ObservableObject {
         totalSources = 0
         loadedPages = 0
         canLoadMore = false
+        loadMoreMessage = nil
         failedSources = []
         sourceNames = [:]
 
@@ -334,6 +336,7 @@ final class SearchViewModel: ObservableObject {
         totalSources = sources.count
         loadedPages = 1
         canLoadMore = false
+        loadMoreMessage = nil
 
         let coordinator = SearchCoordinator(client: env.sourceClient,
                                            venera: env.veneraRuntime)
@@ -382,10 +385,8 @@ final class SearchViewModel: ObservableObject {
         let directIDs = searchedDirectIDs
         isSearching = true
         errorMessage = nil
-        failedCount = 0
+        loadMoreMessage = nil
         finishedSources = 0
-        failedSources = []
-        failureMessages = []
         totalSources = sources.count
 
         let coordinator = coordinator ?? SearchCoordinator(client: env.sourceClient,
@@ -415,13 +416,13 @@ final class SearchViewModel: ObservableObject {
             self.canLoadMore = newBooks > 0 && page < 10
             if newBooks == 0 {
                 self.canLoadMore = false
-                self.errorMessage = failures > 0
+                self.loadMoreMessage = failures > 0
                     ? "第 \(page) 页没有新的结果，\(failures) 个源请求失败。"
                     : "第 \(page) 页没有新的结果，已经到底了。"
-                self.failedCount = 0
-                self.failedSources = []
             } else {
-                self.errorMessage = nil
+                self.loadMoreMessage = failures > 0
+                    ? "第 \(page) 页有 \(failures) 个源请求失败，其余结果已显示。"
+                    : nil
                 self.saveCache()
             }
         }
@@ -456,6 +457,7 @@ final class SearchViewModel: ObservableObject {
         totalSources = 0
         loadedPages = 0
         canLoadMore = false
+        loadMoreMessage = nil
         failedSources = []
         searchSources = []
 
@@ -479,6 +481,7 @@ final class SearchViewModel: ObservableObject {
         finishedSources = 0
         loadedPages = 1
         canLoadMore = false
+        loadMoreMessage = nil
 
         let coordinator = coordinator ?? SearchCoordinator(client: env.sourceClient,
                                                           venera: env.veneraRuntime)

@@ -4,6 +4,7 @@ import SwiftSoup
 import CryptoKit
 import CryptoSwift
 import Security
+import UIKit
 
 public enum VeneraEngineError: LocalizedError {
     case invalidSource(String)
@@ -58,6 +59,106 @@ public final class VeneraRuntime: @unchecked Sendable {
     /// 同一本书刚看过详情，加入书架 / 打开阅读时不要再去源站跑一遍脚本。
     private let detailCache = NSCache<NSString, DetailCacheBox>()
     private let detailCacheSeconds: TimeInterval = 600
+
+    /// 某些源会在同步阶段写死循环，JSContext 没有 terminate API。
+    /// 这里做两层保护：超时先让 Swift 调用方返回；确认执行线程仍未结束时，
+    /// 给源打一个短时间“毒丸”，后续请求快速失败，避免一个坏源拖住整批检测。
+    private let guardLock = NSLock()
+    private var blockedUntil: [String: Date] = [:]
+    private let blockedSeconds: TimeInterval = 600
+
+    private final class ExecutionGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Any?, Error>?
+        private var result: Result<Any?, Error>?
+        private var executionFinished = false
+        private var timedOut = false
+
+        func attach(_ continuation: CheckedContinuation<Any?, Error>) {
+            lock.lock()
+            if let result {
+                lock.unlock()
+                continuation.resume(with: result)
+                return
+            }
+            self.continuation = continuation
+            lock.unlock()
+        }
+
+        func finishExecution(_ value: Result<Any?, Error>) {
+            lock.lock()
+            executionFinished = true
+            if result != nil {
+                lock.unlock()
+                return
+            }
+            result = value
+            let waiting = continuation
+            continuation = nil
+            lock.unlock()
+            waiting?.resume(with: value)
+        }
+
+        func cancel() {
+            lock.lock()
+            if result == nil {
+                result = .failure(CancellationError())
+                let waiting = continuation
+                continuation = nil
+                lock.unlock()
+                waiting?.resume(throwing: CancellationError())
+            } else {
+                lock.unlock()
+            }
+        }
+
+        /// 返回 true 表示这次超时是第一次结束该调用，需要打毒丸。
+        func watchdogExpired() -> Bool {
+            lock.lock()
+            if result != nil {
+                lock.unlock()
+                return false
+            }
+            timedOut = true
+            result = .failure(VeneraEngineError.runtime("源脚本执行超时"))
+            let waiting = continuation
+            continuation = nil
+            lock.unlock()
+            waiting?.resume(throwing: VeneraEngineError.runtime("源脚本执行超时"))
+            return true
+        }
+
+        var didTimeout: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return timedOut
+        }
+
+        var isExecutionFinished: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return executionFinished
+        }
+    }
+
+    private func assertNotBlocked(_ source: VeneraSource) throws {
+        guardLock.lock()
+        let until = blockedUntil[source.id]
+        guardLock.unlock()
+        if let until, until > Date() {
+            throw VeneraEngineError.runtime("这个源上次执行超时，已暂停 10 分钟，避免再次卡住；请检查源脚本或稍后重试。")
+        }
+    }
+
+    private func blockSource(_ id: String) {
+        guardLock.lock()
+        blockedUntil[id] = Date().addingTimeInterval(blockedSeconds)
+        guardLock.unlock()
+    }
+
+    private func clearBlock(_ id: String) {
+        guardLock.lock()
+        blockedUntil.removeValue(forKey: id)
+        guardLock.unlock()
+    }
 
     // MARK: - 对外
 
@@ -544,28 +645,56 @@ public final class VeneraRuntime: @unchecked Sendable {
                          timeout: TimeInterval,
                          waitForInit: Bool = true,
                          call: String) async throws -> Any? {
+        try assertNotBlocked(source)
+        let sourceID = source.id
         let state = VeneraExecutionState()
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    if state.isCancelled {
-                        continuation.resume(throwing: CancellationError())
-                        return
-                    }
-                    do {
-                        let value = try self.execute(source: source,
-                                                     timeout: timeout,
-                                                     waitForInit: waitForInit,
-                                                     call: call,
-                                                     state: state)
-                        continuation.resume(returning: value)
-                    } catch {
-                        continuation.resume(throwing: error)
+        let gate = ExecutionGate()
+        let watchdogLimit = max(1, timeout + 2)
+
+        let watchdog = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if gate.watchdogExpired() {
+                self.blockSource(sourceID)
+            }
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + watchdogLimit,
+                                                       execute: watchdog)
+
+        do {
+            let value = try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    gate.attach(continuation)
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        do {
+                            let value = try self.execute(source: source,
+                                                         timeout: timeout,
+                                                         waitForInit: waitForInit,
+                                                         call: call,
+                                                         state: state)
+                            gate.finishExecution(.success(value))
+                        } catch {
+                            gate.finishExecution(.failure(error))
+                        }
                     }
                 }
+            } onCancel: {
+                gate.cancel()
+                // 取消不能强杀 JSContext；如果两秒后执行线程还没回来，
+                // 说明脚本卡在同步阶段，先把这个源暂停，避免继续堆积线程。
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { [weak self] in
+                    guard let self, !gate.isExecutionFinished else { return }
+                    self.blockSource(sourceID)
+                }
             }
-        } onCancel: {
-            state.cancel()
+            watchdog.cancel()
+            guard !gate.didTimeout else {
+                throw VeneraEngineError.runtime("源脚本执行超时")
+            }
+            clearBlock(sourceID)
+            return value
+        } catch {
+            watchdog.cancel()
+            throw error
         }
     }
 
@@ -589,7 +718,7 @@ public final class VeneraRuntime: @unchecked Sendable {
             _ = exception?.toString()
         }
 
-        context.evaluateScript("globalThis.appVersion = '1.9.7';")
+        context.evaluateScript("globalThis.appVersion = '1.9.8';")
         context.evaluateScript(Self.initScript)
         context.evaluateScript(Self.bridgePrelude)
 
@@ -893,8 +1022,10 @@ private final class VeneraJSBridge {
             return ui(dict)
         case "compute":
             return nil
-        case "setClipboard", "getClipboard":
-            return true
+        case "setClipboard":
+            return try clipboard(dict, write: true)
+        case "getClipboard":
+            return try clipboard(dict, write: false)
         case "image":
             return nil
         default:
@@ -1314,6 +1445,23 @@ private final class VeneraJSBridge {
         default:
             return []
         }
+    }
+
+    private static func clipboard(_ dict: [String: Any], write: Bool) throws -> Any? {
+        if write {
+            let text = (dict["content"] as? String)
+                ?? (dict["text"] as? String)
+                ?? (dict["value"] as? String)
+                ?? ""
+            onMain { UIPasteboard.general.string = text }
+            return true
+        }
+        return onMain { UIPasteboard.general.string ?? "" }
+    }
+
+    private static func onMain<T>(_ body: () -> T) -> T {
+        if Thread.isMainThread { return body() }
+        return DispatchQueue.main.sync(execute: body)
     }
 
     private static func ui(_ dict: [String: Any]) -> Any? {

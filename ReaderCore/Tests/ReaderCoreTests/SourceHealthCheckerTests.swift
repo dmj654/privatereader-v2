@@ -386,7 +386,7 @@ final class SourceHealthCheckerTests: XCTestCase {
         XCTAssertEqual(SourceHealthStatus.ok(milliseconds: 128, sampleCount: 3).label, "128ms · 3 条")
         XCTAssertEqual(SourceHealthStatus.okDeep(milliseconds: 128, sampleCount: 3,
                                                   checkedSamples: 2, chapterCount: 8).label,
-                       "128ms · 3 条 · 抽查 2 本 · 8 章 · 已验正文")
+                       "128ms · 3 条 · 抽查 2 本 · 8 章 · 已验正文/首图")
         XCTAssertEqual(SourceHealthStatus.partial("目录为空").label, "部分可用")
         XCTAssertEqual(SourceHealthStatus.timeout.label, "超时（可重试）")
         XCTAssertEqual(SourceHealthStatus.failed("x").label, "失败")

@@ -54,7 +54,7 @@ public enum SourceHealthStatus: Equatable, Sendable {
         case .ok(let ms, let count):
             return "\(ms)ms · \(count) 条"
         case .okDeep(let ms, let count, let checked, let chapters):
-            return "\(ms)ms · \(count) 条 · 抽查 \(checked) 本 · \(chapters) 章 · 已验正文"
+            return "\(ms)ms · \(count) 条 · 抽查 \(checked) 本 · \(chapters) 章 · 已验正文/首图"
         case .partial:
             return "部分可用"
         case .timeout:

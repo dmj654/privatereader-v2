@@ -11,7 +11,7 @@ let package = Package(
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "6.0.0"),
         .package(url: "https://github.com/scinfu/SwiftSoup.git", from: "2.6.0"),
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.16"),
-        .package(url: "https://github.com/krzyzanowskim/CryptoSwift.git", from: "1.8.0")
+        .package(url: "https://github.com/krzyzanowskim/CryptoSwift.git", exact: "1.10.0")
     ],
     targets: [
         .target(
