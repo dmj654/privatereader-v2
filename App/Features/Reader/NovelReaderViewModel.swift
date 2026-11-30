@@ -559,7 +559,7 @@ final class NovelReaderViewModel: ObservableObject {
     /// AVSpeechSynthesizer 对「喜欢。」这种极短 utterance 偶尔不回调完成，
     /// 表现就是读到这儿停住不动。合并后至少四个字，避开这个边界。
     /// 位置仍连续，高亮会同时覆盖这两句——它们本来就是连着的文字。
-    private static func mergeShortSentences(_ sentences: [SpeechSentence]) -> [SpeechSentence] {
+    nonisolated private static func mergeShortSentences(_ sentences: [SpeechSentence]) -> [SpeechSentence] {
         var units: [SpeechSentence] = []
         for sentence in sentences {
             if let last = units.last, last.length < 4 {

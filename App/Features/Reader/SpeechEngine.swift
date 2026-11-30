@@ -691,7 +691,10 @@ extension SpeechEngine: AVSpeechSynthesizerDelegate {
 
             // 已经 stop 过就不要再接下一句。退出阅读器时最怕这个：
             // 用户已经回到书架，声音却从下一章重新冒出来。
-            guard self.isPlaybackRequested else { return }
+            guard self.isPlaybackRequested else {
+                if self.isSpeaking { self.isSpeaking = false }
+                return
+            }
             self.onFinishUtterance?()
 
             // 正常连播时下一句已经在 pendingStart / currentUtterance 里，
