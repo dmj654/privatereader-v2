@@ -4,7 +4,10 @@ import SwiftSoup
 import CryptoKit
 import CryptoSwift
 import Security
+
+#if canImport(UIKit)
 import UIKit
+#endif
 
 public enum VeneraEngineError: LocalizedError {
     case invalidSource(String)
@@ -1448,6 +1451,7 @@ private final class VeneraJSBridge {
     }
 
     private static func clipboard(_ dict: [String: Any], write: Bool) throws -> Any? {
+#if canImport(UIKit)
         if write {
             let text = (dict["content"] as? String)
                 ?? (dict["text"] as? String)
@@ -1457,12 +1461,18 @@ private final class VeneraJSBridge {
             return true
         }
         return onMain { UIPasteboard.general.string ?? "" }
+#else
+        // ReaderCore 的单元测试在 macOS 上跑，没有 UIKit 剪贴板。
+        return write ? true : ""
+#endif
     }
 
+#if canImport(UIKit)
     private static func onMain<T>(_ body: () -> T) -> T {
         if Thread.isMainThread { return body() }
         return DispatchQueue.main.sync(execute: body)
     }
+#endif
 
     private static func ui(_ dict: [String: Any]) -> Any? {
         switch dict["function"] as? String ?? "" {
