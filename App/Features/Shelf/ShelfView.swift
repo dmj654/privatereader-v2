@@ -542,7 +542,7 @@ struct ShelfView: View {
             cachedCountToken = token
             let online = env.onlineReading
             cachedCountTask = Task { @MainActor in
-                let cacheMap = await Task.detached(priority: .utility) {
+                let cacheMap: [String: Int] = await Task.detached(priority: .utility) { () -> [String: Int] in
                     var result: [String: Int] = [:]
                     for book in remoteBooks {
                         if Task.isCancelled { return [:] }

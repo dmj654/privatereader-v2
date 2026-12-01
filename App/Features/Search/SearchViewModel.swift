@@ -382,8 +382,8 @@ final class SearchViewModel: ObservableObject {
 
         isSearching = false
         // 编号直达只有一本书，没有翻页意义；普通搜索才显示“加载更多”。
-        canLoadMore = !directID && !books.isEmpty && !sources(forPage: 2).isEmpty
-            && pageCeiling >= 2
+        canLoadMore = !directID && !books.isEmpty
+            && !self.sources(forPage: 2).isEmpty && pageCeiling >= 2
         if books.isEmpty, failedCount > 0 {
             if totalSources == 1, let first = failureMessages.first {
                 errorMessage = first
