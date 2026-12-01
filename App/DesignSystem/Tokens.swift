@@ -52,6 +52,11 @@ enum Palette {
     static let readingNight = Color(hex: 0x0E1116)
     static let readingNightInk = Color(hex: 0xC9D2DC)
     static let comicCanvas = adaptiveColor(light: 0xF1F3F6, dark: 0x0B0D11)
+    static let coverStart = adaptiveColor(light: 0xD9E3EC, dark: 0x2A3440)
+    static let coverEnd = adaptiveColor(light: 0xC3D2E0, dark: 0x1A222C)
+    static let chartCache = adaptiveColor(light: 0x7FA3B8, dark: 0x4C6B7E)
+    static let chartCovers = adaptiveColor(light: 0xB9CBD9, dark: 0x35495A)
+    static let chartBackups = adaptiveColor(light: 0xD8E2EB, dark: 0x253440)
 
     static let danger = adaptiveColor(light: 0xB4544A, dark: 0xD9776C)
 }

@@ -76,6 +76,8 @@ final class SearchViewModel: ObservableObject {
     private var failureMessages: [String] = []
     /// 当前关键词实际搜过的源，翻页时只重复这些源，不再重新解析全部书源。
     private var searchSources: [SearchTarget] = []
+    /// Venera 源返回的总页数；Legado 没有这个字段，仍按 10 页上限兜底。
+    private var sourceMaxPages: [String: Int] = [:]
     /// 书名合并索引。以前每来一条结果都在 books 里线性查找，几千条时是 O(n²)。
     private var bookIndex: [String: Int] = [:]
     /// 数字编号弹窗出现时保存当时启用的全部漫画源，供“所有源都试一下”使用。
@@ -94,6 +96,7 @@ final class SearchViewModel: ObservableObject {
         var failedCount: Int
         var sourceNames: [String: String]
         var sources: [SearchTarget]
+        var sourceMaxPages: [String: Int]
         var loadedPages: Int
         var canLoadMore: Bool
     }
@@ -311,6 +314,28 @@ final class SearchViewModel: ObservableObject {
                   options: [.regularExpression, .caseInsensitive]) != nil
     }
 
+    /// 搜索总页数：Venera 用源声明的 maxPage，Legado 没有字段就按 10 页兜底。
+    /// 混合搜索时只要还有 Legado 源，就不能被某个 Venera 源的 1 页上限拖死。
+    private var pageCeiling: Int {
+        let hasOpenEndedLegado = searchSources.contains {
+            if case .legado = $0 { return true }
+            return false
+        }
+        let known = sourceMaxPages.values.max()
+        if hasOpenEndedLegado {
+            return max(10, min(known ?? 10, 50))
+        }
+        return max(1, min(known ?? 1, 50))
+    }
+
+    /// 每个源有自己的页数上限，翻页时先过滤掉已经到底的源。
+    private func sources(forPage page: Int) -> [SearchTarget] {
+        searchSources.filter { source in
+            guard let maxPage = sourceMaxPages[source.id] else { return true }
+            return page <= maxPage
+        }
+    }
+
     private func beginSearch(env: AppEnvironment,
                              sources: [SearchTarget],
                              key: String,
@@ -322,6 +347,7 @@ final class SearchViewModel: ObservableObject {
         searchedDirectID = directID
         searchedDirectIDs = directIDs
         searchSources = sources
+        sourceMaxPages = [:]
         remember(key)
         isSearching = true
         hasSearched = true
@@ -356,7 +382,8 @@ final class SearchViewModel: ObservableObject {
 
         isSearching = false
         // 编号直达只有一本书，没有翻页意义；普通搜索才显示“加载更多”。
-        canLoadMore = !directID && !books.isEmpty && !sources.isEmpty
+        canLoadMore = !directID && !books.isEmpty && !sources(forPage: 2).isEmpty
+            && pageCeiling >= 2
         if books.isEmpty, failedCount > 0 {
             if totalSources == 1, let first = failureMessages.first {
                 errorMessage = first
@@ -375,12 +402,22 @@ final class SearchViewModel: ObservableObject {
     /// 如果所有源都返回重复书，说明已经到底，按钮自动收起。
     func loadMore(env: AppEnvironment) {
         guard canLoadMore, !isSearching, !searchedKey.isEmpty,
-              !searchSources.isEmpty, loadedPages > 0, loadedPages < 10,
+              !searchSources.isEmpty, loadedPages > 0,
               !searchedDirectID else { return }
 
-        task?.cancel()
         let page = loadedPages + 1
-        let sources = searchSources
+        guard page <= pageCeiling else {
+            canLoadMore = false
+            return
+        }
+        let sources = sources(forPage: page)
+        guard !sources.isEmpty else {
+            canLoadMore = false
+            loadMoreMessage = "所有源都已经到最后一页了。"
+            return
+        }
+
+        task?.cancel()
         let key = searchedKey
         let directIDs = searchedDirectIDs
         isSearching = true
@@ -412,18 +449,21 @@ final class SearchViewModel: ObservableObject {
                 if result.errorText != nil { failures += 1 }
             }
             self.isSearching = false
-            self.loadedPages = page
-            self.canLoadMore = newBooks > 0 && page < 10
-            if newBooks == 0 {
-                self.canLoadMore = false
-                self.loadMoreMessage = failures > 0
-                    ? "第 \(page) 页没有新的结果，\(failures) 个源请求失败。"
-                    : "第 \(page) 页没有新的结果，已经到底了。"
-            } else {
+            if newBooks > 0 {
+                self.loadedPages = page
+                self.canLoadMore = page < self.pageCeiling
+                    && !self.sources(forPage: page + 1).isEmpty
                 self.loadMoreMessage = failures > 0
                     ? "第 \(page) 页有 \(failures) 个源请求失败，其余结果已显示。"
                     : nil
                 self.saveCache()
+            } else if failures > 0 {
+                // 这一页没有任何新书，保留 loadedPages 不动；再点一次会重试同一页。
+                self.canLoadMore = page <= self.pageCeiling
+                self.loadMoreMessage = "第 \(page) 页没有新结果，\(failures) 个源请求失败；再点一次重试这一页。"
+            } else {
+                self.canLoadMore = false
+                self.loadMoreMessage = "第 \(page) 页没有新的结果，已经到底了。"
             }
         }
     }
@@ -460,6 +500,7 @@ final class SearchViewModel: ObservableObject {
         loadMoreMessage = nil
         failedSources = []
         searchSources = []
+        sourceMaxPages = [:]
 
         if !key.isEmpty {
             search(env: env, force: true)
@@ -512,6 +553,7 @@ final class SearchViewModel: ObservableObject {
                 }
             }
             self.canLoadMore = !self.books.isEmpty && !self.searchedDirectID
+                && !self.sources(forPage: 2).isEmpty && self.pageCeiling >= 2
             self.saveCache()
         }
     }
@@ -536,6 +578,9 @@ final class SearchViewModel: ObservableObject {
     private func apply(_ result: SourceSearchResult, recordFailure: Bool = true) {
         finishedSources += 1
         sourceNames[result.source.id] = result.source.name
+        if let maxPage = result.maxPage, result.errorText == nil {
+            sourceMaxPages[result.source.id] = max(maxPage, 1)
+        }
 
         if let error = result.errorText, !error.isEmpty {
             if recordFailure {
@@ -602,6 +647,7 @@ final class SearchViewModel: ObservableObject {
             failedCount: failedCount,
             sourceNames: sourceNames,
             sources: searchSources,
+            sourceMaxPages: sourceMaxPages,
             loadedPages: loadedPages,
             canLoadMore: canLoadMore
         )
@@ -617,6 +663,7 @@ final class SearchViewModel: ObservableObject {
         sourceNames = cached.sourceNames
         searchedKey = cached.query
         searchSources = cached.sources
+        sourceMaxPages = cached.sourceMaxPages
         loadedPages = cached.loadedPages
         canLoadMore = cached.canLoadMore
     }

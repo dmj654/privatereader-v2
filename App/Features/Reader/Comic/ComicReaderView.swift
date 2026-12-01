@@ -32,6 +32,7 @@ struct ComicReaderView: View {
     @State private var showDisplay = false
     @State private var isZoomed = false
     @State private var autoTask: Task<Void, Never>?
+    @State private var prefetchTask: Task<Void, Never>?
     @State private var autoRunning = false
     @State private var stripResetToken = 0
     @State private var stripKickToken = 0
@@ -173,6 +174,7 @@ struct ComicReaderView: View {
         }
         .onDisappear {
             autoTask?.cancel()
+            prefetchTask?.cancel()
             store?.clearCache()
         }
     }
@@ -376,11 +378,15 @@ struct ComicReaderView: View {
 
     private func prefetch(_ value: Int) {
         guard let store else { return }
+        // 连续快翻时上一轮预取已经过时：先取消，再只预取当前页附近。
+        prefetchTask?.cancel()
         let book = book
         let options = decodeOptions
-        // 解码四张长图很重，不能卡在翻页/打开阅读的主线程；缓存本身是 NSCache，线程安全。
-        DispatchQueue.global(qos: .utility).async {
-            store.prefetch(for: book, around: value, radius: 2, options: options)
+        prefetchTask = Task.detached(priority: .utility) {
+            guard !Task.isCancelled else { return }
+            store.prefetch(for: book, around: value, radius: 2, options: options) {
+                Task.isCancelled
+            }
         }
     }
 

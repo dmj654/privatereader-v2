@@ -233,6 +233,7 @@ public struct SourceHealthChecker: Sendable {
         var totalChapters = 0
 
         for (index, book) in sample.enumerated() {
+            if Task.isCancelled { return .timeout }
             let info: OnlineBook
             do {
                 info = try await withTimeout(seconds: stageTimeout) {
@@ -275,8 +276,12 @@ public struct SourceHealthChecker: Sendable {
                     let text = try await withTimeout(seconds: stageTimeout) {
                         try await client.content(source: source, chapter: firstChapter)
                     }
-                    guard text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 10 else {
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard trimmed.count >= 10 else {
                         return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本正文为空或过短")
+                    }
+                    guard !Self.looksLikeErrorPage(trimmed) else {
+                        return .partial("搜索正常（\(books.count) 条），第 \(index + 1) 条样本取到的是验证/错误页，不是正文")
                     }
                 }
             } catch {
@@ -315,6 +320,7 @@ public struct SourceHealthChecker: Sendable {
         var totalChapters = 0
 
         for (index, book) in sample.enumerated() {
+            if Task.isCancelled { return .timeout }
             do {
                 let detail = try await withTimeout(seconds: stageTimeout) {
                     try await venera.detail(source: source,
@@ -356,6 +362,21 @@ public struct SourceHealthChecker: Sendable {
     }
 
     // MARK: - 辅助
+
+    /// 正文只抓了十几字到几百字，且全是站点验证/错误提示时，不能算“已验正文”。
+    /// 正常章节也可能出现 404 之类词，所以只在短文本里判断。
+    private static func looksLikeErrorPage(_ text: String) -> Bool {
+        guard text.count < 600 else { return false }
+        let lower = text.lowercased()
+        let markers = [
+            "404 not found", "页面不存在", "章节不存在", "内容不存在",
+            "访问被拒绝", "访问验证", "安全验证", "请完成验证", "请开启 javascript",
+            "enable javascript", "just a moment", "cf-browser-verification",
+            "cloudflare", "bad gateway", "service unavailable", "too many requests",
+            "网站维护", "站点维护", "captcha", "验证码"
+        ]
+        return markers.contains { lower.contains($0) }
+    }
 
     /// 深度模式的每个阶段至少给 10 秒；单源体检传进来的 5 秒只够一次搜索，
     /// 不该让详情和目录共用同一份预算。

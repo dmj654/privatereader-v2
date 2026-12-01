@@ -7,25 +7,31 @@ public struct SourceSearchResult: Sendable, Identifiable {
     public let books: [OnlineBook]
     public let errorText: String?
     public let elapsed: TimeInterval
+    /// Venera 源自己声明的总页数；Legado 源没有这个字段时为 nil。
+    public let maxPage: Int?
 
     public var isSuccess: Bool { errorText == nil }
 
     public init(source: SearchTarget,
                 books: [OnlineBook],
                 errorText: String? = nil,
-                elapsed: TimeInterval = 0) {
+                elapsed: TimeInterval = 0,
+                maxPage: Int? = nil) {
         self.source = source
         self.books = books
         self.errorText = errorText
         self.elapsed = elapsed
+        self.maxPage = maxPage
     }
 
     /// 兼容旧测试/调用点：只传 legado 源。
     public init(source: LegadoSource,
                 books: [OnlineBook],
                 errorText: String? = nil,
-                elapsed: TimeInterval = 0) {
-        self.init(source: .legado(source), books: books, errorText: errorText, elapsed: elapsed)
+                elapsed: TimeInterval = 0,
+                maxPage: Int? = nil) {
+        self.init(source: .legado(source), books: books, errorText: errorText,
+                  elapsed: elapsed, maxPage: maxPage)
     }
 }
 
@@ -134,6 +140,7 @@ public actor SearchCoordinator {
         }
         do {
             let books: [OnlineBook]
+            var sourceMaxPage: Int?
             switch source {
             case .legado(let legado):
                 books = try await withTimeout(seconds: timeout) {
@@ -141,22 +148,26 @@ public actor SearchCoordinator {
                 }
             case .venera(let script):
                 // Venera 源要下载脚本、建 JSContext、跑异步链，15 秒对慢站不够。
-                books = try await withTimeout(seconds: max(timeout, 30)) {
+                let pageResult = try await withTimeout(seconds: max(timeout, 30)) {
                     if forceDirectID {
-                        return try await venera.searchByID(source: script,
-                                                           keyword: key,
-                                                           timeout: max(timeout, 30))
+                        let books = try await venera.searchByID(source: script,
+                                                                keyword: key,
+                                                                timeout: max(timeout, 30))
+                        return VeneraSearchPage(books: books, maxPage: 1)
                     }
-                    return try await venera.search(source: script,
-                                                   keyword: key,
-                                                   page: page,
-                                                   timeout: max(timeout, 30))
+                    return try await venera.searchPage(source: script,
+                                                       keyword: key,
+                                                       page: page,
+                                                       timeout: max(timeout, 30))
                 }
+                books = pageResult.books
+                sourceMaxPage = pageResult.maxPage
             }
             return SourceSearchResult(
                 source: source,
                 books: books,
-                elapsed: Date().timeIntervalSince(started)
+                elapsed: Date().timeIntervalSince(started),
+                maxPage: sourceMaxPage
             )
         } catch {
             return SourceSearchResult(

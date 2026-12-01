@@ -71,9 +71,9 @@ struct StorageView: View {
             let width = proxy.size.width
             HStack(spacing: 2) {
                 segment(breakdown.booksBytes, total: total, width: width, color: Palette.accent)
-                segment(breakdown.cacheBytes, total: total, width: width, color: Color(hex: 0x7FA3B8))
-                segment(breakdown.coversBytes, total: total, width: width, color: Color(hex: 0xB9CBD9))
-                segment(breakdown.backupsBytes, total: total, width: width, color: Color(hex: 0xD8E2EB))
+                segment(breakdown.cacheBytes, total: total, width: width, color: Palette.chartCache)
+                segment(breakdown.coversBytes, total: total, width: width, color: Palette.chartCovers)
+                segment(breakdown.backupsBytes, total: total, width: width, color: Palette.chartBackups)
             }
             .frame(width: width, height: 10)
             .clipShape(Capsule())
@@ -91,9 +91,9 @@ struct StorageView: View {
     private var legend: some View {
         HStack(spacing: 12) {
             legendItem("书文件", breakdown.booksBytes, Palette.accent)
-            legendItem("章节缓存", breakdown.cacheBytes, Color(hex: 0x7FA3B8))
-            legendItem("封面", breakdown.coversBytes, Color(hex: 0xB9CBD9))
-            legendItem("备份", breakdown.backupsBytes, Color(hex: 0xD8E2EB))
+            legendItem("章节缓存", breakdown.cacheBytes, Palette.chartCache)
+            legendItem("封面", breakdown.coversBytes, Palette.chartCovers)
+            legendItem("备份", breakdown.backupsBytes, Palette.chartBackups)
         }
     }
 

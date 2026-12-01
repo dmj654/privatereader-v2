@@ -6,7 +6,7 @@ import CoreGraphics
 ///
 /// 页图在导入时已经解包到 `Books/<id>/pages/`，阅读器只负责按需读一张、缩到屏幕大小。
 /// 不缩放直接解码原图，一张 3000×8000 的长图能吃掉 90MB；连读几页就爆内存。
-public final class ComicPageStore {
+public final class ComicPageStore: @unchecked Sendable {
     public struct Page: Equatable, Sendable {
         public let index: Int
         public let url: URL
@@ -15,6 +15,9 @@ public final class ComicPageStore {
     private let paths: SandboxPaths
     private let fileManager = FileManager.default
     private let cache = NSCache<NSString, CGImageBox>()
+    /// 预取任务会并发；同一个 key 正在解码时，后来的翻页不要再解一遍。
+    private let prefetchLock = NSLock()
+    private var prefetchInFlight: Set<String> = []
 
     public init(paths: SandboxPaths) {
         self.paths = paths
@@ -73,7 +76,12 @@ public final class ComicPageStore {
     }
 
     /// 预取前后几页：只把解码结果放进缓存，翻页时就不用等 IO。
-    public func prefetch(for book: Book, around index: Int, radius: Int = 2, options: DecodeOptions) {
+    /// - Parameter shouldCancel: 翻页任务被新翻页取代时返回 true，提前停止解码。
+    public func prefetch(for book: Book,
+                         around index: Int,
+                         radius: Int = 2,
+                         options: DecodeOptions,
+                         shouldCancel: () -> Bool = { false }) {
         let count = pageCount(for: book)
         guard count > 0 else { return }
         let lower = max(index - radius, 0)
@@ -82,8 +90,22 @@ public final class ComicPageStore {
 
         let urls = pageURLs(for: book)
         for target in lower...upper where target != index {
+            if shouldCancel() { return }
             let key = "\(book.id)-\(target)-\(options.maxPixelSize)-\(options.cacheKeySuffix)" as NSString
             if cache.object(forKey: key) != nil { continue }
+
+            let keyString = key as String
+            prefetchLock.lock()
+            let inserted = prefetchInFlight.insert(keyString).inserted
+            prefetchLock.unlock()
+            guard inserted else { continue }
+            defer {
+                prefetchLock.lock()
+                prefetchInFlight.remove(keyString)
+                prefetchLock.unlock()
+            }
+
+            if shouldCancel() { return }
             guard let image = ImageDownsampler.downsample(url: urls[target],
                                                           maxPixelSize: options.maxPixelSize) else { continue }
             cache.setObject(CGImageBox(image), forKey: key, cost: image.bytesPerRow * image.height)

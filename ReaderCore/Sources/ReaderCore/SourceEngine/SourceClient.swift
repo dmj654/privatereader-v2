@@ -319,10 +319,39 @@ public actor SourceClient {
                !type.contains("octet-stream") {
                 return false
             }
-            return true
+            // 只看 Content-Type 会被「200 + text/html 错误页伪装成 octet-stream」
+            // 骗过去；首图必须真的有常见图片文件头。
+            return Self.looksLikeImage(data)
         } catch {
             return false
         }
+    }
+
+    private static func looksLikeImage(_ data: Data) -> Bool {
+        let bytes = [UInt8](data.prefix(32))
+        guard bytes.count >= 4 else { return false }
+        if bytes.count >= 3, bytes[0] == 0xFF, bytes[1] == 0xD8, bytes[2] == 0xFF {
+            return true // JPEG
+        }
+        if bytes.count >= 8, Array(bytes[0..<8]) == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] {
+            return true // PNG
+        }
+        if bytes.count >= 4, Array(bytes[0..<4]) == [0x47, 0x49, 0x46, 0x38] {
+            return true // GIF
+        }
+        if bytes.count >= 12,
+           Array(bytes[0..<4]) == [0x52, 0x49, 0x46, 0x46],
+           Array(bytes[8..<12]) == [0x57, 0x45, 0x42, 0x50] {
+            return true // WEBP
+        }
+        if bytes.count >= 12,
+           Array(bytes[4..<8]) == [0x66, 0x74, 0x79, 0x70] {
+            return true // HEIC / AVIF / HEIF
+        }
+        if bytes.count >= 2, bytes[0] == 0x42, bytes[1] == 0x4D {
+            return true // BMP
+        }
+        return false
     }
 
     /// 漫画站的图片大多防盗链，下载时必须带 Referer 和源里配置的 header。

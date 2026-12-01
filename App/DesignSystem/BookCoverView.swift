@@ -16,7 +16,7 @@ struct BookCoverView: View {
                         .scaledToFill()
                 } else {
                     LinearGradient(
-                        colors: [Color(hex: 0xD9E3EC), Color(hex: 0xC3D2E0)],
+                        colors: [Palette.coverStart, Palette.coverEnd],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )

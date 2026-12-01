@@ -285,6 +285,18 @@ public struct VeneraDetail: Equatable, Sendable {
 
 // MARK: - 评论
 
+/// Venera 的 `search.load` 返回 `{comics, maxPage}`；`maxPage` 是源自己的
+/// 总页数，不能像以前那样在 App 层固定截到 10 页。
+public struct VeneraSearchPage: Sendable {
+    public var books: [OnlineBook]
+    public var maxPage: Int
+
+    public init(books: [OnlineBook], maxPage: Int) {
+        self.books = books
+        self.maxPage = max(maxPage, 1)
+    }
+}
+
 public struct VeneraComment: Identifiable, Equatable, Sendable {
     public var id: String
     public var userName: String

@@ -47,6 +47,8 @@ struct ShelfView: View {
     @State private var updateCount = 0
     @State private var isCheckingUpdates = false
     @State private var isBackfillingCovers = false
+    @State private var cachedCountTask: Task<Void, Never>?
+    @State private var cachedCountToken = UUID()
 
     private let columns = [
         GridItem(.flexible(), spacing: 13),
@@ -527,12 +529,31 @@ struct ShelfView: View {
             for progress in (try? env.progress.all()) ?? [] {
                 map[progress.bookId] = progress.percent
             }
-            var cacheMap: [String: Int] = [:]
-            for book in books where book.origin == .remote {
-                cacheMap[book.id] = env.onlineReading.cachedChapterCount(for: book)
-            }
             progressByBook = map
-            cachedChaptersByBook = cacheMap
+
+            // 缓存章数要逐本读 manifest，书多时是明显的主线程 I/O。
+            // 先用上一次的结果铺列表，再在后台重算，算完只替换这一块。
+            cachedCountTask?.cancel()
+            let remoteBooks = books.filter { $0.origin == .remote }
+            let remoteIDs = Set(remoteBooks.map(\.id))
+            cachedChaptersByBook = cachedChaptersByBook.filter { remoteIDs.contains($0.key) }
+
+            let token = UUID()
+            cachedCountToken = token
+            let online = env.onlineReading
+            cachedCountTask = Task { @MainActor in
+                let cacheMap = await Task.detached(priority: .utility) {
+                    var result: [String: Int] = [:]
+                    for book in remoteBooks {
+                        if Task.isCancelled { return [:] }
+                        result[book.id] = online.cachedChapterCount(for: book)
+                    }
+                    return result
+                }.value
+                guard cachedCountToken == token, !Task.isCancelled else { return }
+                cachedChaptersByBook = cacheMap
+                cachedCountTask = nil
+            }
             backfillCoversIfNeeded()
         } catch {
             books = []

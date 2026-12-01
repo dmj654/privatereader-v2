@@ -51,6 +51,10 @@ final class VeneraRuntimeTests: XCTestCase {
         XCTAssertEqual(books.first?.name, "海贼")
         XCTAssertEqual(books.first?.bookUrl, "c1")
 
+        let page = try await runtime.searchPage(source: src, keyword: "海贼")
+        XCTAssertEqual(page.maxPage, 1)
+        XCTAssertEqual(page.books.count, 1)
+
         let detail = try await runtime.detail(source: src, comicId: "c1")
         XCTAssertEqual(detail.title, "详情标题")
         XCTAssertEqual(detail.chapters.map(\.name), ["第一话", "第二话"])

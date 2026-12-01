@@ -171,11 +171,22 @@ public final class VeneraRuntime: @unchecked Sendable {
                        keyword: String,
                        page: Int = 1,
                        timeout: TimeInterval = 30) async throws -> [OnlineBook] {
-        try await search(source: source,
-                         keyword: keyword,
-                         page: page,
-                         timeout: timeout,
-                         directOnly: false)
+        try await searchPage(source: source,
+                             keyword: keyword,
+                             page: page,
+                             timeout: timeout).books
+    }
+
+    /// 搜索并带回源自己声明的 `maxPage`。搜索页不能再用固定 10 页把源截断。
+    public func searchPage(source: VeneraSource,
+                           keyword: String,
+                           page: Int = 1,
+                           timeout: TimeInterval = 30) async throws -> VeneraSearchPage {
+        try await searchPage(source: source,
+                             keyword: keyword,
+                             page: page,
+                             timeout: timeout,
+                             directOnly: false)
     }
 
     /// 用户在数字编号源选择页选中某个源后调用：只允许编号直达，
@@ -184,11 +195,11 @@ public final class VeneraRuntime: @unchecked Sendable {
                            keyword: String,
                            timeout: TimeInterval = 40) async throws -> [OnlineBook] {
         do {
-            return try await search(source: source,
-                                    keyword: keyword,
-                                    page: 1,
-                                    timeout: timeout,
-                                    directOnly: true)
+            return try await searchPage(source: source,
+                                        keyword: keyword,
+                                        page: 1,
+                                        timeout: timeout,
+                                        directOnly: true).books
         } catch let error as VeneraEngineError {
             if case .script(let message) = error {
                 throw VeneraEngineError.idLookup(message)
@@ -197,11 +208,11 @@ public final class VeneraRuntime: @unchecked Sendable {
         }
     }
 
-    private func search(source: VeneraSource,
-                        keyword: String,
-                        page: Int,
-                        timeout: TimeInterval,
-                        directOnly: Bool) async throws -> [OnlineBook] {
+    private func searchPage(source: VeneraSource,
+                            keyword: String,
+                            page: Int,
+                            timeout: TimeInterval,
+                            directOnly: Bool) async throws -> VeneraSearchPage {
         let result = try await perform(source: source, timeout: timeout, call: """
         await (async () => {
             const rawKeyword = \(jsLiteral(keyword));
@@ -299,7 +310,8 @@ public final class VeneraRuntime: @unchecked Sendable {
         let comics = (object["comics"] as? [[String: Any]])
             ?? (decoded as? [[String: Any]])
             ?? []
-        return comics.compactMap { comic -> OnlineBook? in
+        let maxPage = max((object["maxPage"] as? NSNumber)?.intValue ?? 1, 1)
+        let books = comics.compactMap { comic -> OnlineBook? in
             let id = string(comic["id"])
             let title = string(comic["title"])
             guard !id.isEmpty, !title.isEmpty else { return nil }
@@ -318,6 +330,7 @@ public final class VeneraRuntime: @unchecked Sendable {
                 bookUrl: id
             )
         }
+        return VeneraSearchPage(books: books, maxPage: maxPage)
     }
 
     // MARK: - 发现页
@@ -721,7 +734,7 @@ public final class VeneraRuntime: @unchecked Sendable {
             _ = exception?.toString()
         }
 
-        context.evaluateScript("globalThis.appVersion = '1.9.9';")
+        context.evaluateScript("globalThis.appVersion = '1.9.10';")
         context.evaluateScript(Self.initScript)
         context.evaluateScript(Self.bridgePrelude)
 
@@ -1190,14 +1203,33 @@ private final class VeneraJSBridge {
         default:
             aes = try CryptoSwift.AES(key: Array(key), blockMode: OFB(iv: Array(iv)), padding: .noPadding)
         }
-        return try aes.decrypt(Array(data))
+        let plain = try aes.decrypt(Array(data))
+        // 很多源用 AES-CBC/ECB + PKCS7。CryptoSwift 用 noPadding 解出来会带着
+        // 01/02…10 的填充尾巴；这里按合法填充剥掉，没填充就原样返回。
+        if type == "aes-ecb" || type == "aes-cbc" {
+            return stripPKCS7Padding(plain)
+        }
+        return plain
+    }
+
+    /// 只在尾部确实是合法 PKCS7 填充时才剥；避免把恰好以 0x01 结尾的正文误删。
+    private static func stripPKCS7Padding(_ bytes: [UInt8]) -> [UInt8] {
+        guard let last = bytes.last, (1...16).contains(Int(last)),
+              bytes.count >= Int(last) else { return bytes }
+        let tail = bytes.suffix(Int(last))
+        guard tail.allSatisfy({ $0 == last }) else { return bytes }
+        return Array(bytes.dropLast(Int(last)))
     }
 
     private static func rsaDecrypt(_ dict: [String: Any]) throws -> [UInt8] {
         let data = bytes(from: dict["value"])
-        let keyData = bytes(from: dict["key"])
-        guard !data.isEmpty, !keyData.isEmpty else { return [] }
+        let rawKey = bytes(from: dict["key"])
+        guard !data.isEmpty, !rawKey.isEmpty else { return [] }
 
+        // 源脚本可能直接给 PEM（PKCS#1 / PKCS#8），也可能给 DER。
+        // SecKeyCreateWithData 只认 PKCS#1 私钥 DER，所以先把 PEM 外壳和
+        // PKCS#8 的 PrivateKeyInfo 外壳拆掉。
+        let keyData = rsaPrivateKeyData(from: rawKey)
         var error: Unmanaged<CFError>?
         let attributes: [String: Any] = [
             kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
@@ -1208,12 +1240,76 @@ private final class VeneraJSBridge {
                                              &error) else {
             throw VeneraEngineError.script("RSA 私钥解析失败")
         }
-        guard SecKeyIsAlgorithmSupported(key, .decrypt, .rsaEncryptionPKCS1),
-              let plain = SecKeyCreateDecryptedData(key, .rsaEncryptionPKCS1,
-                                                    data as CFData, &error) else {
-            throw VeneraEngineError.script("RSA 解密失败")
+
+        // PKCS#1 v1.5 最常见；部分源用 OAEP-SHA1/SHA256。
+        // 不按算法写死，逐个试，省得为一个小众源再拆一次。
+        let algorithms: [SecKeyAlgorithm] = [
+            .rsaEncryptionPKCS1,
+            .rsaEncryptionOAEPSHA1,
+            .rsaEncryptionOAEPSHA256
+        ]
+        for algorithm in algorithms where SecKeyIsAlgorithmSupported(key, .decrypt, algorithm) {
+            var decryptError: Unmanaged<CFError>?
+            if let plain = SecKeyCreateDecryptedData(key, algorithm,
+                                                     data as CFData, &decryptError) {
+                return Array(plain as Data)
+            }
         }
-        return Array(plain as Data)
+        throw VeneraEngineError.script("RSA 解密失败")
+    }
+
+    private static func rsaPrivateKeyData(from data: Data) -> Data {
+        var der = data
+        if let text = String(data: data, encoding: .utf8), text.contains("BEGIN") {
+            let base64 = text
+                .split(whereSeparator: \.isNewline)
+                .filter { !$0.hasPrefix("-----") }
+                .joined()
+            if let decoded = Data(base64Encoded: base64, options: .ignoreUnknownCharacters) {
+                der = decoded
+            }
+        }
+        return unwrapPKCS8PrivateKey(der)
+    }
+
+    /// PKCS#8: SEQUENCE { INTEGER version, SEQUENCE algorithm, OCTET STRING privateKey }
+    /// 真正的 PKCS#1 私钥直接以 SEQUENCE { INTEGER 0, INTEGER n, ... } 开头，
+    /// 第二个节点不是 algorithm SEQUENCE，所以这里会原样返回。
+    private static func unwrapPKCS8PrivateKey(_ data: Data) -> Data {
+        let bytes = [UInt8](data)
+        var offset = 0
+        guard let outer = derReadTLV(bytes, &offset), outer.tag == 0x30 else { return data }
+        var inner = 0
+        guard let version = derReadTLV(outer.value, &inner), version.tag == 0x02,
+              let algorithm = derReadTLV(outer.value, &inner), algorithm.tag == 0x30,
+              let privateKey = derReadTLV(outer.value, &inner), privateKey.tag == 0x04,
+              privateKey.value.first == 0x30 else {
+            return data
+        }
+        return Data(privateKey.value)
+    }
+
+    private static func derReadTLV(_ bytes: [UInt8],
+                                   _ offset: inout Int) -> (tag: UInt8, value: [UInt8])? {
+        guard offset < bytes.count else { return nil }
+        let tag = bytes[offset]
+        offset += 1
+        guard offset < bytes.count else { return nil }
+        var length = Int(bytes[offset])
+        offset += 1
+        if length & 0x80 != 0 {
+            let count = length & 0x7f
+            guard count > 0, offset + count <= bytes.count else { return nil }
+            length = 0
+            for _ in 0..<count {
+                length = (length << 8) | Int(bytes[offset])
+                offset += 1
+            }
+        }
+        guard length >= 0, offset + length <= bytes.count else { return nil }
+        let value = Array(bytes[offset..<offset + length])
+        offset += length
+        return (tag, value)
     }
 
     private static func encoding(for type: String) -> String.Encoding {
@@ -1512,4 +1608,5 @@ private final class VeneraHTMLStore {
         documents.removeValue(forKey: key)
     }
 }
+
 
