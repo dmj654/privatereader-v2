@@ -122,7 +122,7 @@ final class AppEnvironment: ObservableObject {
             case .legado(let source):
                 headers = sourceClient.imageHeaders(source: source)
                 baseURL = source.url
-            case .venera(let source):
+            case .some(.venera(let source)):
                 headers = veneraRuntime.imageHeaders(for: source)
                 baseURL = nil
             }

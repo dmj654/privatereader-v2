@@ -251,7 +251,7 @@ public final class LegadoJSEngine: @unchecked Sendable {
                                                    : html.toString() ?? "")
             let array = JSValue(newArrayIn: context)!
             for (index, item) in values.enumerated() {
-                array.setObject(item, atIndex: index)
+                array.setObject(item, atIndexedSubscript: index)
             }
             return array
         }
@@ -261,7 +261,7 @@ public final class LegadoJSEngine: @unchecked Sendable {
             let rows = runtime.select(html: html.toString() ?? "", selector: selector.toString() ?? "")
             let array = JSValue(newArrayIn: context)!
             for (index, row) in rows.enumerated() {
-                array.setObject(row, atIndex: index)
+                array.setObject(row, atIndexedSubscript: index)
             }
             return array
         }
@@ -338,7 +338,7 @@ public final class LegadoJSEngine: @unchecked Sendable {
         context.setObject(cacheGetBlock, forKeyedSubscript: "__legadoCacheGet" as NSString)
 
         let cachePutBlock: @convention(block) (JSValue, JSValue) -> JSValue = { key, value in
-            runtime.cachePut(key.toString() ?? "", value: value.toString() ?? "")
+            runtime.cachePut(key.toString() ?? "", value.toString() ?? "")
             return JSValue(undefinedIn: context)
         }
         context.setObject(cachePutBlock, forKeyedSubscript: "__legadoCachePut" as NSString)
