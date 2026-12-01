@@ -122,8 +122,8 @@ final class AppEnvironment: ObservableObject {
             case .legado(let source):
                 headers = sourceClient.imageHeaders(source: source)
                 baseURL = source.url
-            case .venera:
-                headers = veneraRuntime.imageHeaders
+            case .venera(let source):
+                headers = veneraRuntime.imageHeaders(for: source)
                 baseURL = nil
             }
             relative = await OnlineCoverStore.download(

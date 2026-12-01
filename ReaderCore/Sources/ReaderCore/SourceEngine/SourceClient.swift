@@ -8,19 +8,28 @@ import SwiftSoup
 public actor SourceClient {
 
     private let session: URLSession
+    private let jsEngine: LegadoJSEngine
+    private let cookieStore: SourceCookieStore
     private let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
         + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
 
     public init(session: URLSession? = nil) {
+        let resolvedSession: URLSession
         if let session {
-            self.session = session
+            resolvedSession = session
         } else {
             let config = URLSessionConfiguration.default
             config.timeoutIntervalForRequest = 20
             config.timeoutIntervalForResource = 30
             config.requestCachePolicy = .reloadIgnoringLocalCacheData
-            self.session = URLSession(configuration: config)
+            // Cookie 由 SourceCookieStore 显式管理，避免多个源共享 URLSession 的全局罐。
+            config.httpShouldSetCookies = false
+            config.httpCookieStorage = nil
+            resolvedSession = URLSession(configuration: config)
         }
+        self.session = resolvedSession
+        self.jsEngine = LegadoJSEngine(session: resolvedSession)
+        self.cookieStore = .shared
     }
 
     // MARK: 搜索
@@ -30,38 +39,46 @@ public actor SourceClient {
         guard !source.ruleSearch.bookList.isEmpty else { throw SourceError.emptyRule("搜索列表") }
 
         let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
-        let url = source.searchUrl
+        var url = source.searchUrl
             .replacingOccurrences(of: "{{key}}", with: encodedKey)
             .replacingOccurrences(of: "{{page}}", with: "\(page)")
+        url = try await evaluateString(url,
+                                       html: "",
+                                       source: source,
+                                       variables: ["key": key, "page": "\(page)"])
 
         let html = try await fetch(url, source: source)
-        let items = RuleRunner.elements(source.ruleSearch.bookList, html: html, baseUrl: source.url)
+        let items = try await evaluateElements(source.ruleSearch.bookList, html: html, source: source)
 
-        return map(items, rule: source.ruleSearch, source: source)
+        return try await map(items, rule: source.ruleSearch, source: source)
     }
 
-    private func map(_ items: [String], rule: SearchRule, source: LegadoSource) -> [OnlineBook] {
-        items.compactMap { item in
-            let name = RuleRunner.string(rule.name, html: item, baseUrl: source.url)
-            guard !name.isEmpty else { return nil }
-            let bookURL = RuleRunner.resolveURL(
-                RuleRunner.string(rule.bookUrl, html: item, baseUrl: source.url),
-                baseUrl: source.url
-            )
-            var cover = RuleRunner.string(rule.coverUrl, html: item, baseUrl: source.url)
+    private func map(_ items: [String],
+                     rule: SearchRule,
+                     source: LegadoSource,
+                     book: OnlineBook? = nil) async throws -> [OnlineBook] {
+        var result: [OnlineBook] = []
+        result.reserveCapacity(items.count)
+        for item in items {
+            let name = try await evaluateString(rule.name, html: item, source: source, book: book)
+            guard !name.isEmpty else { continue }
+            let rawBookURL = try await evaluateString(rule.bookUrl, html: item, source: source, book: book)
+            let bookURL = RuleRunner.resolveURL(rawBookURL, baseUrl: source.url)
+            var cover = try await evaluateString(rule.coverUrl, html: item, source: source, book: book)
             if cover.isEmpty { cover = Self.derivedBiqugeCoverURL(from: bookURL) }
-            return OnlineBook(
+            result.append(OnlineBook(
                 sourceId: source.id,
                 name: name,
-                author: RuleRunner.string(rule.author, html: item, baseUrl: source.url),
+                author: try await evaluateString(rule.author, html: item, source: source, book: book),
                 coverUrl: cover,
-                intro: RuleRunner.string(rule.intro, html: item, baseUrl: source.url),
-                kind: RuleRunner.string(rule.kind, html: item, baseUrl: source.url),
-                wordCount: RuleRunner.string(rule.wordCount, html: item, baseUrl: source.url),
-                lastChapter: RuleRunner.string(rule.lastChapter, html: item, baseUrl: source.url),
+                intro: try await evaluateString(rule.intro, html: item, source: source, book: book),
+                kind: try await evaluateString(rule.kind, html: item, source: source, book: book),
+                wordCount: try await evaluateString(rule.wordCount, html: item, source: source, book: book),
+                lastChapter: try await evaluateString(rule.lastChapter, html: item, source: source, book: book),
                 bookUrl: bookURL
-            )
+            ))
         }
+        return result
     }
 
     /// 很多 biquge 系小说源在搜索/分类页不返回封面，但详情页固定使用
@@ -134,10 +151,14 @@ public actor SourceClient {
         guard !source.ruleExplore.bookList.isEmpty else {
             throw SourceError.emptyRule("发现列表")
         }
-        let url = category.url.replacingOccurrences(of: "{{page}}", with: "\(page)")
+        var url = category.url.replacingOccurrences(of: "{{page}}", with: "\(page)")
+        url = try await evaluateString(url,
+                                       html: "",
+                                       source: source,
+                                       variables: ["page": "\(page)"])
         let html = try await fetch(url, source: source)
-        let items = RuleRunner.elements(source.ruleExplore.bookList, html: html, baseUrl: source.url)
-        return map(items, rule: source.ruleExplore, source: source)
+        let items = try await evaluateElements(source.ruleExplore.bookList, html: html, source: source)
+        return try await map(items, rule: source.ruleExplore, source: source)
     }
 
     // MARK: 详情
@@ -148,11 +169,11 @@ public actor SourceClient {
         let rule = source.ruleBookInfo
 
         var result = book
-        let name = RuleRunner.string(rule.name, html: html, baseUrl: source.url)
+        let name = try await evaluateString(rule.name, html: html, source: source, book: book)
         if !name.isEmpty { result.name = name }
-        let author = RuleRunner.string(rule.author, html: html, baseUrl: source.url)
+        let author = try await evaluateString(rule.author, html: html, source: source, book: book)
         if !author.isEmpty { result.author = author }
-        let cover = RuleRunner.string(rule.coverUrl, html: html, baseUrl: source.url)
+        let cover = try await evaluateString(rule.coverUrl, html: html, source: source, book: book)
         if !cover.isEmpty {
             result.coverUrl = cover
         } else {
@@ -162,13 +183,13 @@ public actor SourceClient {
         if result.coverUrl.isEmpty {
             result.coverUrl = Self.derivedBiqugeCoverURL(from: result.bookUrl)
         }
-        let intro = RuleRunner.string(rule.intro, html: html, baseUrl: source.url)
+        let intro = try await evaluateString(rule.intro, html: html, source: source, book: book)
         if !intro.isEmpty { result.intro = intro }
-        let kind = RuleRunner.string(rule.kind, html: html, baseUrl: source.url)
+        let kind = try await evaluateString(rule.kind, html: html, source: source, book: book)
         if !kind.isEmpty { result.kind = kind }
-        let words = RuleRunner.string(rule.wordCount, html: html, baseUrl: source.url)
+        let words = try await evaluateString(rule.wordCount, html: html, source: source, book: book)
         if !words.isEmpty { result.wordCount = words }
-        let last = RuleRunner.string(rule.lastChapter, html: html, baseUrl: source.url)
+        let last = try await evaluateString(rule.lastChapter, html: html, source: source, book: book)
         if !last.isEmpty { result.lastChapter = last }
         return result
     }
@@ -183,7 +204,7 @@ public actor SourceClient {
         let tocURL = tocRule.isEmpty
             ? book.bookUrl
             : RuleRunner.resolveURL(
-                RuleRunner.string(tocRule, html: detailHTML, baseUrl: source.url),
+                try await evaluateString(tocRule, html: detailHTML, source: source, book: book),
                 baseUrl: source.url
             )
 
@@ -198,7 +219,7 @@ public actor SourceClient {
         let deadline = Date().addingTimeInterval(25)
         for page in 0..<80 {
             let countBefore = chapters.count
-            for chapter in parseChapters(source: source, html: html) {
+            for chapter in try await parseChapters(source: source, html: html, book: book) {
                 guard seen.insert(chapter.url).inserted else { continue }
                 chapters.append(chapter)
             }
@@ -209,7 +230,10 @@ public actor SourceClient {
             if page > 0, chapters.count == countBefore { break }
             guard Date() < deadline else { break }
 
-            let nextRaw = RuleRunner.string(source.ruleToc.nextTocUrl, html: html, baseUrl: source.url)
+            let nextRaw = try await evaluateString(source.ruleToc.nextTocUrl,
+                                                    html: html,
+                                                    source: source,
+                                                    book: book)
             let nextURL = RuleRunner.resolveURL(nextRaw, baseUrl: source.url)
             guard !nextURL.isEmpty,
                   nextURL != tocURL,
@@ -222,21 +246,35 @@ public actor SourceClient {
         return chapters
     }
 
-    private func parseChapters(source: LegadoSource, html: String) -> [OnlineChapter] {
-        let items = RuleRunner.elements(source.ruleToc.chapterList, html: html, baseUrl: source.url)
-        return items.compactMap { item in
-            let name = RuleRunner.string(source.ruleToc.chapterName, html: item, baseUrl: source.url)
-            let url = RuleRunner.resolveURL(
-                RuleRunner.string(source.ruleToc.chapterUrl, html: item, baseUrl: source.url),
-                baseUrl: source.url
-            )
-            guard !name.isEmpty, !url.isEmpty else { return nil }
-            return OnlineChapter(
+    private func parseChapters(source: LegadoSource,
+                               html: String,
+                               book: OnlineBook? = nil) async throws -> [OnlineChapter] {
+        let items = try await evaluateElements(source.ruleToc.chapterList,
+                                                html: html,
+                                                source: source,
+                                                book: book)
+        var result: [OnlineChapter] = []
+        for item in items {
+            let name = try await evaluateString(source.ruleToc.chapterName,
+                                                html: item,
+                                                source: source,
+                                                book: book)
+            let rawURL = try await evaluateString(source.ruleToc.chapterUrl,
+                                                  html: item,
+                                                  source: source,
+                                                  book: book)
+            let url = RuleRunner.resolveURL(rawURL, baseUrl: source.url)
+            guard !name.isEmpty, !url.isEmpty else { continue }
+            result.append(OnlineChapter(
                 name: name,
                 url: url,
-                updateTime: RuleRunner.string(source.ruleToc.updateTime, html: item, baseUrl: source.url)
-            )
+                updateTime: (try? await evaluateString(source.ruleToc.updateTime,
+                                                       html: item,
+                                                       source: source,
+                                                       book: book)) ?? ""
+            ))
         }
+        return result
     }
 
     // MARK: 正文
@@ -253,15 +291,19 @@ public actor SourceClient {
 
         // 正文也可能分页（nextContentUrl），最多跟 5 页
         for _ in 0..<5 {
-            let raw = RuleRunner.string(source.ruleContent.content,
-                                        html: html,
-                                        baseUrl: source.url,
-                                        purify: purify)
+            let raw = try await evaluateString(source.ruleContent.content,
+                                                html: html,
+                                                source: source,
+                                                chapter: chapter,
+                                                purify: purify)
             let text = Self.plainText(from: raw)
             if !text.isEmpty { parts.append(text) }
 
             guard !source.ruleContent.nextContentUrl.isEmpty else { break }
-            let nextRaw = RuleRunner.string(source.ruleContent.nextContentUrl, html: html, baseUrl: source.url)
+            let nextRaw = try await evaluateString(source.ruleContent.nextContentUrl,
+                                                    html: html,
+                                                    source: source,
+                                                    chapter: chapter)
             let nextURL = RuleRunner.resolveURL(nextRaw, baseUrl: source.url)
             guard !nextURL.isEmpty,
                   nextURL != chapter.url,
@@ -282,7 +324,10 @@ public actor SourceClient {
     public func comicPages(source: LegadoSource, chapter: OnlineChapter) async throws -> [String] {
         guard !source.ruleContent.content.isEmpty else { throw SourceError.emptyRule("正文") }
         let html = try await fetch(chapter.url, source: source)
-        let raw = RuleRunner.string(source.ruleContent.content, html: html, baseUrl: source.url)
+        let raw = try await evaluateString(source.ruleContent.content,
+                                            html: html,
+                                            source: source,
+                                            chapter: chapter)
         let urls = Self.imageURLs(in: raw, base: source.url)
         guard !urls.isEmpty else { throw SourceError.emptyContent }
         return urls
@@ -354,8 +399,117 @@ public actor SourceClient {
         return false
     }
 
+    // MARK: 规则
+
+    /// 统一执行入口：`@js:`、`<js>` 交给 JavaScriptCore，普通规则仍走 RuleRunner。
+    private func evaluateString(_ rule: String,
+                                html: String,
+                                source: LegadoSource,
+                                variables: [String: String] = [:],
+                                book: OnlineBook? = nil,
+                                chapter: OnlineChapter? = nil,
+                                purify: Bool = true) async throws -> String {
+        let trimmed = rule.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("@js:") {
+            let script = String(trimmed.dropFirst(4))
+            return try await jsEngine.evaluateString(script: script,
+                                                     source: source,
+                                                     html: html,
+                                                     result: "",
+                                                     variables: variables,
+                                                     book: book,
+                                                     chapter: chapter)
+        }
+        if let range = trimmed.range(of: "@js:", options: .caseInsensitive) {
+            let prefix = String(trimmed[..<range.lowerBound])
+            let script = String(trimmed[range.upperBound...])
+            let previous = prefix.isEmpty
+                ? ""
+                : RuleRunner.string(prefix, html: html, baseUrl: source.url,
+                                    variables: variables, purify: purify)
+            return try await jsEngine.evaluateString(script: script,
+                                                     source: source,
+                                                     html: html,
+                                                     result: previous,
+                                                     variables: variables,
+                                                     book: book,
+                                                     chapter: chapter)
+        }
+        if trimmed.contains("<js>") {
+            let expanded = try await jsEngine.evaluateInline(trimmed,
+                                                             source: source,
+                                                             html: html,
+                                                             variables: variables,
+                                                             book: book,
+                                                             chapter: chapter)
+            if LegadoJSEngine.containsScript(expanded) {
+                return try await evaluateString(expanded, html: html, source: source,
+                                                variables: variables, book: book,
+                                                chapter: chapter, purify: purify)
+            }
+            return RuleRunner.string(expanded, html: html, baseUrl: source.url,
+                                     variables: variables, purify: purify)
+        }
+        return RuleRunner.string(trimmed, html: html, baseUrl: source.url,
+                                 variables: variables, purify: purify)
+    }
+
+    private func evaluateElements(_ rule: String,
+                                  html: String,
+                                  source: LegadoSource,
+                                  variables: [String: String] = [:],
+                                  book: OnlineBook? = nil,
+                                  chapter: OnlineChapter? = nil) async throws -> [String] {
+        let trimmed = rule.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        if trimmed.lowercased().hasPrefix("@js:") {
+            let script = String(trimmed.dropFirst(4))
+            return try await jsEngine.evaluateElements(script: script,
+                                                       source: source,
+                                                       html: html,
+                                                       variables: variables,
+                                                       book: book,
+                                                       chapter: chapter)
+        }
+        if let range = trimmed.range(of: "@js:", options: .caseInsensitive) {
+            let prefix = String(trimmed[..<range.lowerBound])
+            let script = String(trimmed[range.upperBound...])
+            let previous = prefix.isEmpty
+                ? ""
+                : RuleRunner.string(prefix, html: html, baseUrl: source.url, variables: variables)
+            return try await jsEngine.evaluateElements(script: script,
+                                                       source: source,
+                                                       html: html,
+                                                       result: previous,
+                                                       variables: variables,
+                                                       book: book,
+                                                       chapter: chapter)
+        }
+        if trimmed.contains("<js>") {
+            let expanded = try await jsEngine.evaluateInline(trimmed,
+                                                             source: source,
+                                                             html: html,
+                                                             variables: variables,
+                                                             book: book,
+                                                             chapter: chapter)
+            if LegadoJSEngine.containsScript(expanded) {
+                return try await evaluateElements(expanded, html: html, source: source,
+                                                  variables: variables, book: book,
+                                                  chapter: chapter)
+            }
+            return RuleRunner.elements(expanded, html: html, baseUrl: source.url,
+                                       variables: variables)
+        }
+        return RuleRunner.elements(trimmed, html: html, baseUrl: source.url,
+                                   variables: variables)
+    }
+
     /// 漫画站的图片大多防盗链，下载时必须带 Referer 和源里配置的 header。
-    public nonisolated func imageHeaders(source: LegadoSource) -> [String: String] {
+    public nonisolated func imageHeaders(source: LegadoSource, url: String? = nil) -> [String: String] {
         var headers = [
             "User-Agent": userAgent,
             "Accept-Language": "zh-CN,zh;q=0.9"
@@ -365,6 +519,16 @@ public actor SourceClient {
         }
         if headers["Referer"] == nil {
             headers["Referer"] = source.url
+        }
+        let cookie = cookieStore.allCookieHeader(sourceId: source.id)
+        if headers["Cookie"] == nil, !cookie.isEmpty {
+            headers["Cookie"] = cookie
+        }
+        if let url, let parsed = URL(string: url) {
+            let scoped = cookieStore.cookieHeader(sourceId: source.id, url: parsed)
+            if !scoped.isEmpty, headers["Cookie"] == nil {
+                headers["Cookie"] = scoped
+            }
         }
         return headers
     }
@@ -453,6 +617,13 @@ public actor SourceClient {
         for (key, value) in spec.headers {
             request.setValue(value, forHTTPHeaderField: key)
         }
+        if request.value(forHTTPHeaderField: "Referer") == nil {
+            request.setValue(source.url, forHTTPHeaderField: "Referer")
+        }
+        if request.value(forHTTPHeaderField: "Cookie") == nil {
+            let cookie = cookieStore.cookieHeader(sourceId: source.id, url: url)
+            if !cookie.isEmpty { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
+        }
         if let body = spec.body {
             request.httpBody = body.data(using: .utf8)
             if request.value(forHTTPHeaderField: "Content-Type") == nil {
@@ -469,9 +640,11 @@ public actor SourceClient {
             throw SourceError.cancelled
         }
 
-        if let http = response as? HTTPURLResponse,
-           !(200...399).contains(http.statusCode) {
-            throw SourceError.http(http.statusCode)
+        if let http = response as? HTTPURLResponse {
+            cookieStore.store(sourceId: source.id, url: url, response: http)
+            if !(200...399).contains(http.statusCode) {
+                throw SourceError.http(http.statusCode)
+            }
         }
 
         guard let text = Self.decode(data: data, response: response) else {

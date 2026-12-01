@@ -93,11 +93,6 @@ public struct SourceHealthChecker: Sendable {
                       deep: Bool = false,
                       deepSampleLimit: Int = 3) async -> SourceHealthStatus {
         guard source.enabled else { return .skipped("已关闭") }
-        // @js:/<js> 规则目前没有执行引擎。这里必须显式说明，
-        // 否则规则解析为空会被误显示成「正常 · 0 条结果」。
-        guard !source.searchRulesUseJS else {
-            return .skipped("搜索规则含 JS，当前引擎不支持")
-        }
         guard !source.searchUrl.isEmpty, !source.ruleSearch.bookList.isEmpty else {
             return .skipped("无搜索规则")
         }
@@ -174,6 +169,7 @@ public struct SourceHealthChecker: Sendable {
             let books = try await withTimeout(seconds: timeout) {
                 try await client.search(source: source, key: keyword)
             }
+            guard !books.isEmpty else { return .skipped("搜索 0 条") }
             return .ok(milliseconds: Int(Date().timeIntervalSince(started) * 1000),
                        sampleCount: books.count)
         } catch {
@@ -219,12 +215,6 @@ public struct SourceHealthChecker: Sendable {
             return .skipped("搜索 0 条，未验证详情")
         }
 
-        if source.detailRulesUseJS {
-            return .partial("搜索正常（\(books.count) 条），但详情/目录规则含 JS，当前引擎不支持")
-        }
-        if source.contentRulesUseJS {
-            return .partial("搜索正常（\(books.count) 条），但正文规则含 JS，当前引擎不支持")
-        }
         guard !source.ruleContent.content.isEmpty else {
             return .partial("搜索正常（\(books.count) 条），但正文规则为空，无法验证正文")
         }
@@ -344,7 +334,7 @@ public struct SourceHealthChecker: Sendable {
                 }
                 let reachable = await client.imageAvailable(
                     url: firstImage,
-                    headers: venera.imageHeaders,
+                    headers: venera.imageHeaders(for: source),
                     timeout: stageTimeout
                 )
                 guard reachable else {

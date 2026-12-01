@@ -162,7 +162,7 @@ public actor OnlineBookService {
         let resolvedCover = detail.coverUrl.isEmpty ? online.coverUrl : detail.coverUrl
         let coverPath = await downloadCover(urlString: resolvedCover,
                                             baseURL: nil,
-                                            headers: runtime.imageHeaders,
+                                            headers: runtime.imageHeaders(for: source),
                                             bookID: bookId)
         let manifest = OnlineManifest(
             bookId: bookId,

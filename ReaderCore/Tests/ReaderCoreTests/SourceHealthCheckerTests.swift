@@ -150,9 +150,9 @@ final class SourceHealthCheckerTests: XCTestCase {
         let status = await checker.check(source, timeout: 2, deep: true, deepSampleLimit: 1)
 
         guard case .partial(let message) = status else {
-            return XCTFail("正文规则含 JS 应当标为部分可用，实际 \(status)")
+            return XCTFail("正文规则执行失败应当标为部分可用，实际 \(status)")
         }
-        XCTAssertTrue(message.contains("JS"), "错误要指出 JS 规则：\(message)")
+        XCTAssertTrue(message.contains("正文"), "错误要指出正文阶段：\(message)")
     }
 
     func testSourceWithJSSearchRuleIsSkippedNotOK() async {
@@ -166,9 +166,10 @@ final class SourceHealthCheckerTests: XCTestCase {
         let status = await checker.check(source)
 
         guard case .skipped(let reason) = status else {
-            return XCTFail("JS 搜索规则不能当成正常，实际 \(status)")
+            return XCTFail("JS 搜索规则没有返回结果，不能当成正常，实际 \(status)")
         }
-        XCTAssertTrue(reason.contains("JS"))
+        XCTAssertTrue(reason.contains("0 条") || reason.contains("JS") || reason.contains("执行"),
+                      "要说明是搜索阶段没有结果：\(reason)")
         XCTAssertFalse(status.isHealthy)
     }
 

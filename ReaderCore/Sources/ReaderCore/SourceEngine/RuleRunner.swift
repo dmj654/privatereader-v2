@@ -37,8 +37,9 @@ public enum RuleRunner {
                                 html: String,
                                 baseUrl: String = "",
                                 variables: [String: String] = [:]) -> [String] {
-        let resolved = applyVariables(rule, variables: variables)
+        var resolved = applyVariables(rule, variables: variables)
         guard !resolved.isEmpty else { return [] }
+        resolved = stripSelectorPrefix(resolved)
 
         // JSON 源：`$.data[*]` 这类先按基础 JSONPath 取
         if resolved.hasPrefix("$.") {
@@ -95,8 +96,9 @@ public enum RuleRunner {
                                        baseUrl: String,
                                        variables: [String: String],
                                        applyPurification: Bool = true) -> String {
-        let resolved = applyVariables(rule, variables: variables)
+        var resolved = applyVariables(rule, variables: variables)
         guard !resolved.isEmpty else { return "" }
+        resolved = stripSelectorPrefix(resolved)
 
         // `||` 备选：取第一个非空
         if resolved.contains("||") {
@@ -211,6 +213,16 @@ public enum RuleRunner {
 
         guard let element = current.first else { return "" }
         return value(of: element, attribute: attribute, baseUrl: baseUrl)
+    }
+
+    /// `@css:` / `@json:` 是 Legado 里常见的显式前缀；旧执行器把它们当成
+    /// 普通选择器，结果一条都选不到。这里先剥掉前缀，后续按同一条链路处理。
+    private static func stripSelectorPrefix(_ rule: String) -> String {
+        let lower = rule.lowercased()
+        if lower.hasPrefix("@css:") { return String(rule.dropFirst(5)) }
+        if lower.hasPrefix("@json:") { return String(rule.dropFirst(6)) }
+        if lower.hasPrefix("@text:") { return String(rule.dropFirst(6)) }
+        return rule
     }
 
     private static func value(of element: Element, attribute: String?, baseUrl: String) -> String {

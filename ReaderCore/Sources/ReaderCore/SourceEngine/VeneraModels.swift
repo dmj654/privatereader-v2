@@ -168,6 +168,28 @@ public struct VeneraSource: Equatable, Identifiable, Sendable {
     }
 }
 
+/// 详情页返回的一章漫画图片。
+///
+/// Venera 的 `loadEp` 允许每张图自带 `ImageLoadingConfig`：请求头、POST body、
+/// onResponse 解码、modifyImage 裁切。旧运行时只取了 URL，来源一开防盗链就全白。
+/// 这里先把能序列化的请求头/method/body 带出来，阅读器下载图片时照用。
+public struct VeneraPage: Equatable, Sendable {
+    public var url: String
+    public var headers: [String: String]
+    public var method: String
+    public var body: String?
+
+    public init(url: String,
+                headers: [String: String] = [:],
+                method: String = "GET",
+                body: String? = nil) {
+        self.url = url
+        self.headers = headers
+        self.method = method
+        self.body = body
+    }
+}
+
 /// Venera 源自己的发现页（不是 legado 的 exploreUrl）。
 public struct VeneraExplorePage: Codable, Equatable, Identifiable, Sendable {
     public var title: String

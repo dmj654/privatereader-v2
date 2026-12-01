@@ -16,7 +16,7 @@ struct OnlineComicView: View {
     @State private var manifest: OnlineManifest?
     @State private var source: SearchTarget?
     @State private var chapterIndex = 0
-    @State private var pages: [String] = []
+    @State private var pages: [VeneraPage] = []
     @State private var headers: [String: String] = [:]
     @State private var isLoading = true
     @State private var errorMessage: String?
@@ -168,9 +168,11 @@ struct OnlineComicView: View {
                     )
                     .frame(width: 1, height: 1)
 
-                    ForEach(Array(pages.enumerated()), id: \.offset) { index, url in
-                        OnlineComicPage(urlString: url,
-                                        headers: headers,
+                    ForEach(Array(pages.enumerated()), id: \.offset) { index, page in
+                        OnlineComicPage(urlString: page.url,
+                                        headers: headers.merging(page.headers) { $1 },
+                                        method: page.method,
+                                        body: page.body,
                                         cacheURL: cacheURL(index: index),
                                         placeholderHeight: index == 0 ? 600 : 480)
                             .id(index)
@@ -422,8 +424,8 @@ struct OnlineComicView: View {
             switch target {
             case .some(.legado(let legado)):
                 headers = env.sourceClient.imageHeaders(source: legado)
-            case .some(.venera):
-                headers = env.veneraRuntime.imageHeaders
+            case .some(.venera(let script)):
+                headers = env.veneraRuntime.imageHeaders(for: script)
             case .none:
                 errorMessage = "这本书所属的书源已被删除。"
             }
@@ -472,19 +474,20 @@ struct OnlineComicView: View {
                 return
             }
             do {
-                let urls: [String]
+                let items: [VeneraPage]
                 switch source {
                 case .legado(let legado):
-                    urls = try await env.sourceClient.comicPages(source: legado, chapter: chapter)
+                    let raw = try await env.sourceClient.comicPages(source: legado, chapter: chapter)
+                    items = raw.map { VeneraPage(url: $0) }
                 case .venera(let script):
-                    urls = try await env.veneraRuntime.pages(
+                    items = try await env.veneraRuntime.pageItems(
                         source: script,
                         comicId: comicId,
                         epId: chapter.url
                     )
                 }
                 await MainActor.run {
-                    pages = urls
+                    pages = items
                     isLoading = false
                     autoResetToken += 1
                 }
@@ -588,25 +591,31 @@ struct OnlineComicView: View {
                     let chapter = chapters[index]
                     let wasCached = chapterIsCached(index)
 
-                    let urls: [String]
+                    let items: [VeneraPage]
                     switch sourceSnapshot {
                     case .legado(let legado):
-                        urls = try await env.sourceClient.comicPages(source: legado, chapter: chapter)
+                        let raw = try await env.sourceClient.comicPages(source: legado, chapter: chapter)
+                        items = raw.map { VeneraPage(url: $0) }
                     case .venera(let script):
-                        urls = try await env.veneraRuntime.pages(
+                        items = try await env.veneraRuntime.pageItems(
                             source: script,
                             comicId: comicId,
                             epId: chapter.url
                         )
                     }
 
-                    for (pageIndex, raw) in urls.enumerated() {
+                    for (pageIndex, page) in items.enumerated() {
                         if Task.isCancelled { break }
                         let target = comicCacheURL(chapter: index, index: pageIndex)
+                        let merged = headersSnapshot.merging(page.headers) { $1 }
                         if OnlineComicImageCache.shared.image(for: target) == nil,
-                           let url = URL(string: raw) {
+                           let url = URL(string: page.url) {
                             _ = await OnlineComicImageCache.shared.download(
-                                url: url, headers: headersSnapshot, to: target
+                                url: url,
+                                headers: merged,
+                                method: page.method,
+                                body: page.body,
+                                to: target
                             )
                         }
                     }
@@ -667,6 +676,8 @@ struct OnlineComicView: View {
 private struct OnlineComicPage: View {
     let urlString: String
     let headers: [String: String]
+    let method: String
+    let body: String?
     let cacheURL: URL
     let placeholderHeight: CGFloat
 
@@ -712,7 +723,7 @@ private struct OnlineComicPage: View {
             return
         }
         if let downloaded = await OnlineComicImageCache.shared.download(
-            url: url, headers: headers, to: cacheURL
+            url: url, headers: headers, method: method, body: body, to: cacheURL
         ) {
             image = downloaded
         } else {
@@ -741,11 +752,27 @@ final class OnlineComicImageCache {
         return image
     }
 
-    func download(url: URL, headers: [String: String], to cacheURL: URL) async -> UIImage? {
+    func download(url: URL,
+                  headers: [String: String],
+                  method: String = "GET",
+                  body: String? = nil,
+                  to cacheURL: URL) async -> UIImage? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 25
+        request.httpMethod = method
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)
+        }
+        if request.value(forHTTPHeaderField: "Referer") == nil {
+            request.setValue("\(url.scheme ?? "https")://\(url.host ?? "")/",
+                             forHTTPHeaderField: "Referer")
+        }
+        if let body, method != "GET", method != "HEAD" {
+            request.httpBody = body.data(using: .utf8)
+            if request.value(forHTTPHeaderField: "Content-Type") == nil {
+                request.setValue("application/x-www-form-urlencoded",
+                                 forHTTPHeaderField: "Content-Type")
+            }
         }
 
         guard let (data, response) = try? await URLSession.shared.data(for: request),

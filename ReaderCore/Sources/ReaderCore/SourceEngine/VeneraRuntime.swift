@@ -561,6 +561,15 @@ public final class VeneraRuntime: @unchecked Sendable {
                       comicId: String,
                       epId: String,
                       timeout: TimeInterval = 70) async throws -> [String] {
+        let items = try await pageItems(source: source, comicId: comicId, epId: epId, timeout: timeout)
+        return items.map(\.url)
+    }
+
+    /// 每张漫画页除了 URL，还带回 `ImageLoadingConfig` 的 headers/method/body。
+    public func pageItems(source: VeneraSource,
+                          comicId: String,
+                          epId: String,
+                          timeout: TimeInterval = 70) async throws -> [VeneraPage] {
         let result = try await perform(source: source, timeout: timeout, call: """
         JSON.stringify(await __source.comic.loadEp(\(jsLiteral(comicId)), \(jsLiteral(epId))))
         """)
@@ -573,17 +582,37 @@ public final class VeneraRuntime: @unchecked Sendable {
         } else {
             throw VeneraEngineError.emptyResult("章节图片")
         }
-        var urls: [String] = []
+        var pages: [VeneraPage] = []
         for image in images {
             if let text = image as? String, !text.isEmpty {
-                urls.append(text)
+                pages.append(VeneraPage(url: text))
             } else if let object = image as? [String: Any] {
                 let url = string(object["url"])
-                if !url.isEmpty { urls.append(url) }
+                guard !url.isEmpty else { continue }
+                var headers: [String: String] = [:]
+                if let raw = object["headers"] as? [String: Any] {
+                    for (key, value) in raw { headers[key] = String(describing: value) }
+                }
+                let method = (object["method"] as? String)
+                    ?? (object["http_method"] as? String)
+                    ?? "GET"
+                var body: String?
+                if let text = object["data"] as? String {
+                    body = text
+                } else if let value = object["data"], !(value is NSNull),
+                          JSONSerialization.isValidJSONObject(value),
+                          let data = try? JSONSerialization.data(withJSONObject: value),
+                          let text = String(data: data, encoding: .utf8) {
+                    body = text
+                }
+                pages.append(VeneraPage(url: url,
+                                        headers: headers,
+                                        method: method.uppercased(),
+                                        body: body))
             }
         }
-        guard !urls.isEmpty else { throw VeneraEngineError.emptyResult("章节图片") }
-        return urls
+        guard !pages.isEmpty else { throw VeneraEngineError.emptyResult("章节图片") }
+        return pages
     }
 
     /// 漫画阅读器里的「本章评论」。只有源声明了 `loadChapterComments` 才有；
@@ -631,6 +660,14 @@ public final class VeneraRuntime: @unchecked Sendable {
         ["User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
             + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1",
          "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"]
+    }
+
+    /// 带该源 Cookie 的图片请求头。Venera 的漫画图床经常只认登录 Cookie。
+    public func imageHeaders(for source: VeneraSource) -> [String: String] {
+        var headers = imageHeaders
+        let cookie = SourceCookieStore.shared.allCookieHeader(sourceId: source.id)
+        if !cookie.isEmpty { headers["Cookie"] = cookie }
+        return headers
     }
 
     /// 静态提取读不到时，用运行时把源的构造逻辑跑一遍，读取真正算出来的
@@ -734,7 +771,7 @@ public final class VeneraRuntime: @unchecked Sendable {
             _ = exception?.toString()
         }
 
-        context.evaluateScript("globalThis.appVersion = '1.9.10';")
+        context.evaluateScript("globalThis.appVersion = '1.11.0';")
         context.evaluateScript(Self.initScript)
         context.evaluateScript(Self.bridgePrelude)
 
@@ -1003,7 +1040,7 @@ private final class VeneraJSBridge {
 
         switch method {
         case "http":
-            return try http(dict, state: state)
+            return try http(dict, source: source, state: state)
         case "convert":
             return try convert(dict)
         case "html":
@@ -1031,9 +1068,9 @@ private final class VeneraJSBridge {
         case "getPlatform":
             return "ios"
         case "isLogged":
-            return false
+            return SourceCookieStore.shared.hasCookies(sourceId: source.id)
         case "cookie":
-            return try cookies(dict)
+            return try cookies(dict, source: source)
         case "UI":
             return ui(dict)
         case "compute":
@@ -1052,6 +1089,7 @@ private final class VeneraJSBridge {
     // MARK: HTTP
 
     private static func http(_ dict: [String: Any],
+                             source: VeneraSource,
                              state: VeneraExecutionState) throws -> [String: Any] {
         guard !state.isCancelled else { throw CancellationError() }
         guard let urlString = dict["url"] as? String,
@@ -1072,6 +1110,14 @@ private final class VeneraJSBridge {
             request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
                 + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1",
                 forHTTPHeaderField: "User-Agent")
+        }
+        if request.value(forHTTPHeaderField: "Referer") == nil {
+            request.setValue("\(url.scheme ?? "https")://\(url.host ?? "")/",
+                              forHTTPHeaderField: "Referer")
+        }
+        if request.value(forHTTPHeaderField: "Cookie") == nil {
+            let cookie = SourceCookieStore.shared.cookieHeader(sourceId: source.id, url: url)
+            if !cookie.isEmpty { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
         }
 
         if method != "GET", method != "HEAD", let data = dict["data"], !(data is NSNull) {
@@ -1121,6 +1167,9 @@ private final class VeneraJSBridge {
         var headers: [String: String] = [:]
         if let all = response?.allHeaderFields {
             for (key, value) in all { headers[String(describing: key)] = String(describing: value) }
+        }
+        if let response {
+            SourceCookieStore.shared.store(sourceId: source.id, url: url, response: response)
         }
         let status = response?.statusCode ?? 0
         let data = responseData ?? Data()
@@ -1514,32 +1563,31 @@ private final class VeneraJSBridge {
         return Int.random(in: lower...max(lower, upper))
     }
 
-    private static func cookies(_ dict: [String: Any]) throws -> Any? {
+    private static func cookies(_ dict: [String: Any], source: VeneraSource) throws -> Any? {
         guard let urlString = dict["url"] as? String, let url = URL(string: urlString) else { return [] }
         switch dict["function"] as? String ?? "" {
         case "set":
             let cookies = (dict["cookies"] as? [[String: Any]]) ?? []
             for item in cookies {
                 guard let name = item["name"] as? String, let value = item["value"] as? String else { continue }
-                var properties: [HTTPCookiePropertyKey: Any] = [
-                    .name: name,
-                    .value: value,
-                    .path: "/",
-                    .domain: item["domain"] as? String ?? url.host ?? ""
-                ]
-                if let domain = item["domain"] as? String { properties[.domain] = domain }
-                if let cookie = HTTPCookie(properties: properties) {
-                    HTTPCookieStorage.shared.setCookie(cookie)
+                var raw = "\(name)=\(value); Path=/"
+                if let domain = item["domain"] as? String, !domain.isEmpty {
+                    raw += "; Domain=\(domain)"
                 }
+                SourceCookieStore.shared.setCookie(sourceId: source.id, url: url, raw: raw)
             }
             return true
         case "get":
-            let cookies = HTTPCookieStorage.shared.cookies(for: url) ?? []
-            return cookies.map { ["name": $0.name, "value": $0.value, "domain": $0.domain] }
-        case "delete":
-            for cookie in HTTPCookieStorage.shared.cookies(for: url) ?? [] {
-                HTTPCookieStorage.shared.deleteCookie(cookie)
+            let header = SourceCookieStore.shared.cookieHeader(sourceId: source.id, url: url)
+            return header.split(separator: ";").compactMap { pair -> [String: String]? in
+                let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { return nil }
+                return ["name": parts[0].trimmingCharacters(in: .whitespaces),
+                        "value": parts[1].trimmingCharacters(in: .whitespaces),
+                        "domain": url.host ?? ""]
             }
+        case "delete":
+            SourceCookieStore.shared.clear(sourceId: source.id)
             return true
         default:
             return []
