@@ -172,7 +172,7 @@ struct OnlineComicView: View {
                         OnlineComicPage(urlString: page.url,
                                         headers: headers.merging(page.headers) { $1 },
                                         method: page.method,
-                                        body: page.body,
+                                        requestBody: page.body,
                                         cacheURL: cacheURL(index: index),
                                         placeholderHeight: index == 0 ? 600 : 480)
                             .id(index)
@@ -677,7 +677,7 @@ private struct OnlineComicPage: View {
     let urlString: String
     let headers: [String: String]
     let method: String
-    let body: String?
+    let requestBody: String?
     let cacheURL: URL
     let placeholderHeight: CGFloat
 
@@ -723,7 +723,7 @@ private struct OnlineComicPage: View {
             return
         }
         if let downloaded = await OnlineComicImageCache.shared.download(
-            url: url, headers: headers, method: method, body: body, to: cacheURL
+            url: url, headers: headers, method: method, body: requestBody, to: cacheURL
         ) {
             image = downloaded
         } else {

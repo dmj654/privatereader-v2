@@ -399,11 +399,23 @@ public final class LegadoJSEngine: @unchecked Sendable {
     // MARK: JS 预置
 
     private static let prelude = #"""
+    function __legadoBodyString(value) {
+      if (value == null) return '';
+      if (typeof value === 'object') {
+        try { return JSON.stringify(value); } catch (e) { return String(value); }
+      }
+      return String(value);
+    }
+    function __legadoBody(response) {
+      if (!response || response.error) return '';
+      return response.body == null ? '' : String(response.body);
+    }
     var java = {
-      ajax: function(url) { return __legadoHTTP({url: String(url), method: 'GET'}); },
-      get: function(url, headers) { return __legadoHTTP({url: String(url), method: 'GET', headers: headers || null}); },
-      post: function(url, body, headers) { return __legadoHTTP({url: String(url), method: 'POST', body: body == null ? null : String(body), headers: headers || null}); },
-      head: function(url, headers) { return __legadoHTTP({url: String(url), method: 'HEAD', headers: headers || null}); },
+      ajax: function(url, headers) { return __legadoBody(__legadoHTTP({url: String(url), method: 'GET', headers: headers || null})); },
+      get: function(url, headers) { return __legadoBody(__legadoHTTP({url: String(url), method: 'GET', headers: headers || null})); },
+      post: function(url, body, headers) { return __legadoBody(__legadoHTTP({url: String(url), method: 'POST', body: __legadoBodyString(body), headers: headers || null})); },
+      head: function(url, headers) { return __legadoBody(__legadoHTTP({url: String(url), method: 'HEAD', headers: headers || null})); },
+      getResponse: function(url, headers) { return __legadoHTTP({url: String(url), method: 'GET', headers: headers || null}); },
       getString: function(rule, html) { return __legadoRule(String(rule), html == null ? '' : String(html)); },
       getElements: function(rule, html) { return __legadoElements(String(rule), html == null ? '' : String(html)); },
       base64Encode: function(value) { return __legadoBase64Encode(String(value)); },
