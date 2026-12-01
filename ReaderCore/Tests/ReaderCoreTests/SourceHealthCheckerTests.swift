@@ -440,7 +440,12 @@ final class SlowURLProtocol: URLProtocol {
                 return
             }
             self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            self.client?.urlProtocol(self, didLoad: Data("<html></html>".utf8))
+            let html = """
+            <html><body>
+              <div class="book"><a class="name" href="/b/1">剑来</a><span class="author">烽火</span></div>
+            </body></html>
+            """
+            self.client?.urlProtocol(self, didLoad: Data(html.utf8))
             self.client?.urlProtocolDidFinishLoading(self)
         }
     }
