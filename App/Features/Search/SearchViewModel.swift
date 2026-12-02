@@ -57,9 +57,10 @@ final class SearchViewModel: ObservableObject {
     @Published private(set) var loadMoreMessage: String?
     @Published private(set) var sourceNames: [String: String] = [:]
     /// 输入数字后，声明了 idMatch 且匹配这个编号的漫画源。
-    /// 非空时搜索页弹出“选择漫画源”，用户选一个再开始搜。
+    /// 搜索页在输入框下方直接展开这个列表，点一个源才开始编号直达。
     @Published private(set) var idSourceOptions: [SearchTarget] = []
     @Published private(set) var idPromptQuery: String?
+    @Published private(set) var idSuggestionLoading = false
     /// 纯数字/`jm+数字` 但没有任何启用的漫画源能匹配时，不再静默回退，
     /// 用一个明确提示让用户决定是否仍按普通关键词搜全部源。
     @Published private(set) var idNoMatch = false
@@ -68,6 +69,9 @@ final class SearchViewModel: ObservableObject {
     @Published var filters = Filters()
 
     private var task: Task<Void, Never>?
+    private var idSuggestionTask: Task<Void, Never>?
+    private var comicTargetsCache: [SearchTarget]?
+    private var comicTargetsCacheDate: Date = .distantPast
     private var coordinator: SearchCoordinator?
     private var searchedKey = ""
     private var searchedDirectID = false
@@ -159,9 +163,15 @@ final class SearchViewModel: ObservableObject {
     func search(env: AppEnvironment, force: Bool = false) {
         let key = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
+        // 漫画编号的下拉源列表已经展开时，点“搜索”不替用户选源，
+        // 也不清空列表；必须由用户点某一个源再开始直达。
+        if kind == .comic, Self.looksLikeComicID(key),
+           idPromptQuery == key, !idSourceOptions.isEmpty {
+            return
+        }
         // 普通搜索仍遵守“同一个关键词不重复打网络”；数字编号则每次点搜索
         // 都重新弹源选择，方便用户换一个声明了 idMatch 的源再查。
-        if !looksLikeComicID(key) {
+        if !Self.looksLikeComicID(key) {
             guard force || key != searchedKey || books.isEmpty else { return }
         }
 
@@ -221,7 +231,7 @@ final class SearchViewModel: ObservableObject {
 
             // 输入纯数字 / jm+数字时，先问“搜哪个源”。只有源脚本里声明了
             // idMatch 且当前输入能匹配这个正则的源，才会出现在弹窗里。
-            if wantedComic && self.looksLikeComicID(key) {
+            if wantedComic && Self.looksLikeComicID(key) {
                 var resolved: [(target: SearchTarget, pattern: String)] = []
                 for target in sources {
                     guard let source = target.veneraSource else { continue }
@@ -266,7 +276,86 @@ final class SearchViewModel: ObservableObject {
         }
     }
 
-    /// 用户从数字编号源选择弹窗里点了一个源：只搜这个源，且只允许编号直达。
+    /// 输入框每次变化时调用。只有漫画分类、且输入长得像编号时才解析；
+    /// 防抖 220ms，避免每敲一位都重新读一遍两千个源。
+    func refreshIDSourceSuggestions(env: AppEnvironment) {
+        idSuggestionTask?.cancel()
+        let key = query.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard kind == .comic, Self.looksLikeComicID(key) else {
+            if idPromptQuery != nil || !idSourceOptions.isEmpty || idSuggestionLoading {
+                clearIDPrompt()
+            }
+            return
+        }
+        if idPromptQuery == key, !idSourceOptions.isEmpty { return }
+        // 编号从 123 改成 456 时，旧列表必须先收起，不能让用户点到
+        // 上一个编号对应的源。
+        if idPromptQuery != key { idSourceOptions = [] }
+
+        idSuggestionLoading = true
+        idSuggestionTask = Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            guard !Task.isCancelled else { return }
+
+            let sources = await self.comicSources(for: env)
+            guard !Task.isCancelled, self.kind == .comic,
+                  self.query.trimmingCharacters(in: .whitespacesAndNewlines) == key else {
+                self.idSuggestionLoading = false
+                return
+            }
+
+            var candidates: [SearchTarget] = []
+            for target in sources {
+                guard let source = target.veneraSource else { continue }
+                var pattern = VeneraIDMatch.pattern(from: source)
+                if pattern == nil, source.js.contains("idMatch") {
+                    // 少数源把 idMatch 写在运行时才拼出的变量里。
+                    pattern = await env.veneraRuntime.idMatchPattern(source: source)
+                }
+                guard let pattern else { continue }
+                if VeneraIDMatch.id(from: key, pattern: pattern) != nil {
+                    candidates.append(target)
+                }
+            }
+
+            guard !Task.isCancelled, self.kind == .comic,
+                  self.query.trimmingCharacters(in: .whitespacesAndNewlines) == key else {
+                self.idSuggestionLoading = false
+                return
+            }
+
+            candidates.sort {
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+            self.idAllSources = sources
+            self.idDirectSourceIDs = Set(candidates.map(\.id))
+            self.idPromptQuery = key
+            self.idSourceOptions = candidates
+            self.idSuggestionLoading = false
+        }
+    }
+
+    private func comicSources(for env: AppEnvironment) async -> [SearchTarget] {
+        let age = Date().timeIntervalSince(comicTargetsCacheDate)
+        if let cached = comicTargetsCache, age < 30 { return cached }
+
+        do {
+            let repo = env.sources
+            let all = try await Task.detached(priority: .userInitiated) {
+                try SourceImportService(repo: repo).enabledTargets()
+            }.value
+            let comics = all.filter { $0.isComic }
+            comicTargetsCache = comics
+            comicTargetsCacheDate = Date()
+            return comics
+        } catch {
+            return comicTargetsCache ?? []
+        }
+    }
+
+    /// 用户从数字编号源选择列表里点了一个源：只搜这个源，且只允许编号直达。
     func searchUsingID(source: SearchTarget, env: AppEnvironment) {
         guard let key = idPromptQuery else { return }
         clearIDPrompt()
@@ -301,15 +390,17 @@ final class SearchViewModel: ObservableObject {
     }
 
     private func clearIDPrompt() {
+        idSuggestionTask?.cancel()
         idSourceOptions = []
         idPromptQuery = nil
+        idSuggestionLoading = false
         idNoMatch = false
         idNoMatchReason = ""
         idAllSources = []
         idDirectSourceIDs = []
     }
 
-    private func looksLikeComicID(_ key: String) -> Bool {
+    nonisolated static func looksLikeComicID(_ key: String) -> Bool {
         key.range(of: #"^(?:jm)?[0-9]+$"#,
                   options: [.regularExpression, .caseInsensitive]) != nil
     }
@@ -503,7 +594,11 @@ final class SearchViewModel: ObservableObject {
         sourceMaxPages = [:]
 
         if !key.isEmpty {
-            search(env: env, force: true)
+            if newKind == .comic, Self.looksLikeComicID(key) {
+                refreshIDSourceSuggestions(env: env)
+            } else {
+                search(env: env, force: true)
+            }
         }
     }
 

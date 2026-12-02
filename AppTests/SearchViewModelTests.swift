@@ -31,4 +31,14 @@ final class SearchViewModelTests: XCTestCase {
                           SearchViewModel.identity(of: second),
                           "同名但不同作者不能被误合并")
     }
+
+    func testNumericComicIDDetection() {
+        XCTAssertTrue(SearchViewModel.looksLikeComicID("123456"))
+        XCTAssertTrue(SearchViewModel.looksLikeComicID("JM123456"),
+                      "jm 前缀和大小写都应识别")
+        XCTAssertFalse(SearchViewModel.looksLikeComicID("123话"),
+                       "带章节字样的输入仍按书名搜索")
+        XCTAssertFalse(SearchViewModel.looksLikeComicID("jm"),
+                       "只有前缀没有编号不算编号")
+    }
 }

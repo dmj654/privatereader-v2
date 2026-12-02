@@ -15,20 +15,9 @@ struct SearchView: View {
 
             VStack(spacing: 0) {
                 searchBar
-                    .sheet(isPresented: Binding(
-                        get: { !model.idSourceOptions.isEmpty },
-                        set: { presented in
-                            if !presented { model.cancelIDSourcePicker() }
-                        }
-                    )) {
-                        IDSourcePickerSheet(query: model.idPromptQuery ?? model.query,
-                                            options: model.idSourceOptions,
-                                            onSelect: { source in
-                            model.searchUsingID(source: source, env: env)
-                        }, onSearchAll: {
-                            model.searchAllUsingID(env: env)
-                        })
-                    }
+                if model.kind == .comic, !model.idSourceOptions.isEmpty {
+                    idSourceDropdown
+                }
                 kindPicker
                 content
                     // 点结果/空白区域收起键盘；搜索框本身不挂这个手势，
@@ -57,6 +46,9 @@ struct SearchView: View {
             // RootTabView 会一次性建好四个 Tab，onAppear 在启动时就会触发；
             // 只有当前确实停在搜索页时才抢焦点，否则启动就会弹键盘。
             if router.selection == .search { focusSearchField() }
+        }
+        .onChange(of: model.query) { _ in
+            model.refreshIDSourceSuggestions(env: env)
         }
         .onChange(of: keyboardFocus) { focused in
             restoreTabWork?.cancel()
@@ -155,19 +147,136 @@ struct SearchView: View {
                     .strokeBorder(Palette.line, lineWidth: 1)
             }
 
-            Button("搜索") {
-                keyboardFocus = false
-                model.search(env: env)
+            if model.kind == .comic, !model.idSourceOptions.isEmpty {
+                Button("取消") {
+                    keyboardFocus = false
+                    model.cancelIDSourcePicker()
+                }
+                .appFont(size: 14, weight: .semibold)
+                .foregroundStyle(Palette.ink3)
+            } else {
+                Button("搜索") {
+                    keyboardFocus = false
+                    model.search(env: env)
+                }
+                .accessibilityIdentifier("search.submit")
+                .appFont(size: 14, weight: .semibold)
+                .foregroundStyle(model.query.trimmingCharacters(in: .whitespaces).isEmpty
+                                 ? Palette.ink3 : Palette.accent)
+                .disabled(model.query.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .accessibilityIdentifier("search.submit")
-            .appFont(size: 14, weight: .semibold)
-            .foregroundStyle(model.query.trimmingCharacters(in: .whitespaces).isEmpty
-                             ? Palette.ink3 : Palette.accent)
-            .disabled(model.query.trimmingCharacters(in: .whitespaces).isEmpty)
         }
         .padding(.horizontal, Spacing.l)
         .padding(.top, 10)
         .padding(.bottom, 8)
+    }
+
+    /// 输入漫画编号时，搜索框下方直接展开可用源，不再弹一个打断输入的全屏面板。
+    private var idSourceDropdown: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "number")
+                    .appFont(size: 12, weight: .semibold)
+                    .foregroundStyle(Palette.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("选择支持编号的漫画源")
+                        .appFont(size: 13, weight: .semibold)
+                        .foregroundStyle(Palette.ink)
+                    Text("\(model.idPromptQuery ?? model.query) 可在以下源直接打开")
+                        .appFont(size: 10.5)
+                        .foregroundStyle(Palette.ink3)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Text("\(model.idSourceOptions.count) 个")
+                    .appFont(size: 10.5)
+                    .foregroundStyle(Palette.accent)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 7)
+
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(model.idSourceOptions) { source in
+                        Button {
+                            keyboardFocus = false
+                            model.searchUsingID(source: source, env: env)
+                        } label: {
+                            HStack(spacing: 10) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(Palette.accentSoft)
+                                        .frame(width: 32, height: 32)
+                                    Image(systemName: "number")
+                                        .appFont(size: 14, weight: .semibold)
+                                        .foregroundStyle(Palette.accent)
+                                }
+
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(source.name)
+                                        .appFont(size: 13, weight: .medium)
+                                        .foregroundStyle(Palette.ink)
+                                        .lineLimit(1)
+                                    Text("Venera 漫画源 · 编号直达")
+                                        .appFont(size: 9.5)
+                                        .foregroundStyle(Palette.ink3)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer(minLength: 0)
+
+                                Text("选这个")
+                                    .appFont(size: 10.5, weight: .medium)
+                                    .foregroundStyle(Palette.accent)
+                                Image(systemName: "chevron.right")
+                                    .appFont(size: 9, weight: .semibold)
+                                    .foregroundStyle(Palette.ink3.opacity(0.65))
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 43)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("id-source-option")
+
+                        if source.id != model.idSourceOptions.last?.id {
+                            Divider()
+                                .overlay(Palette.line.opacity(0.7))
+                                .padding(.leading, 52)
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: 180)
+            .scrollIndicators(.hidden)
+
+            Button {
+                keyboardFocus = false
+                model.searchAllUsingID(env: env)
+            } label: {
+                Text("这些源都不对？让全部漫画源试一次")
+                    .appFont(size: 10.5, weight: .medium)
+                    .foregroundStyle(Palette.ink3)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("id-source-all")
+            .padding(.horizontal, 8)
+            .padding(.bottom, 4)
+        }
+        .background(Palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(Palette.line, lineWidth: 1)
+        }
+        .shadow(color: Color.black.opacity(0.06), radius: 10, y: 4)
+        .padding(.horizontal, Spacing.l)
+        .padding(.bottom, 8)
+        .transition(.opacity.combined(with: .move(edge: .top)))
+        .accessibilityIdentifier("id-source-dropdown")
     }
 
     private var kindPicker: some View {
