@@ -12,21 +12,21 @@ final class PrivateReaderUITests: XCTestCase {
         let app = launch(noIDMatch: false)
         openComicSearch(app, query: "12345")
 
-        XCTAssertTrue(app.staticTexts["选择漫画源"].waitForExistence(timeout: 12),
-                      "输入数字后应当弹出编号源选择，而不是直接搜索")
+        XCTAssertTrue(app.staticTexts["选择支持编号的漫画源"].waitForExistence(timeout: 12),
+                      "输入数字后应当在搜索框下展开编号源列表，而不是直接搜索")
 
         // SwiftUI 自定义 label 的按钮有时会把 identifier 落到子元素上，
         // 因此同时按可见文案和 identifier 查找，确保验证的是用户真实看到的入口。
         let allByLabel = app.buttons.matching(
-            NSPredicate(format: "label == %@", "所有漫画源都试一下")
+            NSPredicate(format: "label CONTAINS %@", "让全部漫画源试一次")
         ).firstMatch
         let allByID = app.descendants(matching: .any)
             .matching(identifier: "id-source-all").firstMatch
-        let allText = app.staticTexts["所有漫画源都试一下"]
+        let allText = app.staticTexts["这些源都不对？让全部漫画源试一次"]
         XCTAssertTrue(allByLabel.waitForExistence(timeout: 5)
                       || allByID.waitForExistence(timeout: 3)
                       || allText.waitForExistence(timeout: 3),
-                      "源选择弹窗里要有「所有漫画源都试一下」")
+                      "编号源列表里要有「全部漫画源试一次」兜底")
 
         let sourceRow = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@", "测试编号源")
@@ -60,6 +60,12 @@ final class PrivateReaderUITests: XCTestCase {
         let app = launch(noIDMatch: true)
         openComicSearch(app, query: "12345")
 
+        // 没有可匹配的源时不会展开下拉列表，搜索按钮仍在；点它才会给出
+        // “没有匹配的编号源”的明确提示，而不是静默按书名搜全部源。
+        let submit = app.buttons["search.submit"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5), "没有源可匹配时搜索按钮应当仍在")
+        submit.tap()
+
         let alert = app.alerts["没有匹配的编号源"]
         XCTAssertTrue(alert.waitForExistence(timeout: 12),
                       "没有可匹配的编号源时不能静默回退全源搜索")
@@ -88,9 +94,5 @@ final class PrivateReaderUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "找不到搜索框")
         field.tap()
         field.typeText(query)
-
-        let submit = app.buttons["search.submit"]
-        XCTAssertTrue(submit.isEnabled, "输入编号后搜索按钮应当可用")
-        submit.tap()
     }
 }
