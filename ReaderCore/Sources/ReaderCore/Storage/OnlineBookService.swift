@@ -72,7 +72,7 @@ public actor OnlineBookService {
         let bookId = UUID().uuidString
         let coverPath = await downloadCover(urlString: detail.coverUrl,
                                             baseURL: source.url,
-                                            headers: client.imageHeaders(source: source),
+                                            headers: client.imageHeaders(source: source, url: detail.coverUrl),
                                             bookID: bookId)
         let manifest = OnlineManifest(
             bookId: bookId,
@@ -127,14 +127,28 @@ public actor OnlineBookService {
             coverUrl: detail.coverUrl,
             intro: detail.intro,
             kind: detail.kind,
-            chapters: toc
+            chapters: toc,
+            cacheKey: UUID().uuidString
         )
         let relativePath = try library.save(manifest)
+
+        // 换源后旧正文、旧漫画页、旧封面都不能再算数。新 cacheKey 会隔离旧缓存；
+        // 这里同时清掉旧目录，避免旧缓存长期占空间。
+        library.clearCache(bookId: book.id)
 
         var updated = book
         updated.type = source.isComic ? .comic : .novel
         updated.title = detail.name
         updated.author = detail.author.isEmpty ? nil : detail.author
+        updated.coverPath = nil
+        if !detail.coverUrl.isEmpty {
+            updated.coverPath = await downloadCover(
+                urlString: detail.coverUrl,
+                baseURL: detail.bookUrl,
+                headers: client.imageHeaders(source: source, url: detail.coverUrl),
+                bookID: book.id
+            )
+        }
         updated.filePath = relativePath
         updated.sourceId = source.id
         updated.sourceBookId = detail.bookUrl
@@ -162,7 +176,7 @@ public actor OnlineBookService {
         let resolvedCover = detail.coverUrl.isEmpty ? online.coverUrl : detail.coverUrl
         let coverPath = await downloadCover(urlString: resolvedCover,
                                             baseURL: nil,
-                                            headers: runtime.imageHeaders(for: source),
+                                            headers: runtime.imageHeaders(for: source, url: resolvedCover),
                                             bookID: bookId)
         let manifest = OnlineManifest(
             bookId: bookId,
@@ -210,14 +224,26 @@ public actor OnlineBookService {
             coverUrl: detail.coverUrl,
             intro: detail.intro,
             kind: detail.kind,
-            chapters: detail.chapters
+            chapters: detail.chapters,
+            cacheKey: UUID().uuidString
         )
         let relativePath = try library.save(manifest)
+
+        library.clearCache(bookId: book.id)
 
         var updated = book
         updated.type = .comic
         updated.title = detail.title
         updated.author = detail.author.isEmpty ? nil : detail.author
+        updated.coverPath = nil
+        if !detail.coverUrl.isEmpty {
+            updated.coverPath = await downloadCover(
+                urlString: detail.coverUrl,
+                baseURL: nil,
+                headers: runtime.imageHeaders(for: source, url: detail.coverUrl),
+                bookID: book.id
+            )
+        }
         updated.filePath = relativePath
         updated.sourceId = source.id
         updated.sourceBookId = detail.comicId
@@ -234,6 +260,9 @@ public actor OnlineBookService {
         guard !detail.chapters.isEmpty else { throw SourceError.emptyRule("目录是空的") }
         var updated = manifest
         updated.chapters = detail.chapters
+        if Self.tocNeedsCacheReset(old: manifest.chapters, new: detail.chapters) {
+            updated.cacheKey = UUID().uuidString
+        }
         updated.updatedAt = Int(Date().timeIntervalSince1970)
         try library.save(updated)
         return (updated, max(detail.chapters.count - manifest.chapters.count, 0))
@@ -253,20 +282,29 @@ public actor OnlineBookService {
             throw SourceError.emptyContent
         }
 
-        if !forceRefresh, let cached = library.chapterText(bookId: manifest.bookId, index: index) {
+        if !forceRefresh, let cached = library.chapterText(
+            bookId: manifest.bookId,
+            index: index,
+            cacheKey: manifest.cacheKey
+        ) {
             return cached
         }
 
         let text = try await client.content(source: source,
                                             chapter: manifest.chapters[index],
                                             purify: purify)
-        try library.storeChapterText(text, bookId: manifest.bookId, index: index)
+        try library.storeChapterText(
+            text,
+            bookId: manifest.bookId,
+            index: index,
+            cacheKey: manifest.cacheKey
+        )
         return text
     }
 
     /// 缓存里有就用，没有就返回 nil。离线模式靠它判断能读哪些章。
     public func cachedBody(manifest: OnlineManifest, index: Int) -> String? {
-        library.chapterText(bookId: manifest.bookId, index: index)
+        library.chapterText(bookId: manifest.bookId, index: index, cacheKey: manifest.cacheKey)
     }
 
     /// 预取相邻章，翻页时不至于空白。失败静默——预取本来就不该影响阅读。
@@ -279,7 +317,11 @@ public actor OnlineBookService {
         guard lower <= upper else { return }
 
         for target in lower...upper {
-            guard !library.hasChapter(bookId: manifest.bookId, index: target) else { continue }
+            guard !library.hasChapter(
+                bookId: manifest.bookId,
+                index: target,
+                cacheKey: manifest.cacheKey
+            ) else { continue }
             _ = try? await chapterBody(manifest: manifest, source: source, index: target)
         }
     }
@@ -303,10 +345,26 @@ public actor OnlineBookService {
 
         var updated = manifest
         updated.chapters = toc
+        if Self.tocNeedsCacheReset(old: manifest.chapters, new: toc) {
+            updated.cacheKey = UUID().uuidString
+        }
         updated.updatedAt = Int(Date().timeIntervalSince1970)
         try library.save(updated)
 
         let added = max(toc.count - manifest.chapters.count, 0)
         return (updated, added)
+    }
+
+    /// 只在目录前面/中间发生变化时作废旧 cacheKey。
+    /// 纯追加新章时旧下标仍然有效，不该把用户已下载的正文全部丢掉。
+    private static func tocNeedsCacheReset(old: [OnlineChapter], new: [OnlineChapter]) -> Bool {
+        guard new.count >= old.count else { return true }
+        let common = min(old.count, new.count)
+        for index in 0..<common {
+            if old[index].url != new[index].url || old[index].name != new[index].name {
+                return true
+            }
+        }
+        return false
     }
 }

@@ -38,6 +38,10 @@ struct OnlineComicView: View {
     @State private var cacheRunning = false
     @State private var cacheResult: String?
     @State private var cacheError: String?
+    /// 每次切话递增；旧请求回来时代次不匹配就丢弃，避免旧图覆盖新话。
+    @State private var loadGeneration = 0
+    /// 当前 `pages` 属于哪一话，图片缓存目录固定用它，不能用实时 chapterIndex。
+    @State private var loadedChapterIndex = 0
 
     @AppStorage("comic.autoScrollSpeed") private var autoScrollSpeed = 3.0
     @AppStorage("comic.online.background") private var backgroundRaw = "canvas"
@@ -150,6 +154,7 @@ struct OnlineComicView: View {
         }
         .onDisappear {
             autoRunning = false
+            loadGeneration += 1
         }
     }
 
@@ -170,7 +175,7 @@ struct OnlineComicView: View {
 
                     ForEach(Array(pages.enumerated()), id: \.offset) { index, page in
                         OnlineComicPage(urlString: page.url,
-                                        headers: headers.merging(page.headers) { $1 },
+                                        headers: imageHeaders(for: page),
                                         method: page.method,
                                         requestBody: page.body,
                                         cacheURL: cacheURL(index: index),
@@ -459,15 +464,20 @@ struct OnlineComicView: View {
         errorMessage = nil
         pages = []
         autoResetToken += 1
+        loadGeneration += 1
+        let generation = loadGeneration
+        let chapterIndexForLoad = chapterIndex
+        loadedChapterIndex = chapterIndexForLoad
         UserDefaults.standard.set(chapterIndex, forKey: chapterKey)
         refreshBookmark()
 
-        let chapter = chapters[chapterIndex]
+        let chapter = chapters[chapterIndexForLoad]
         let source = self.source
         let comicId = manifest?.bookUrl ?? ""
         Task {
             guard let source else {
                 await MainActor.run {
+                    guard generation == loadGeneration else { return }
                     isLoading = false
                     errorMessage = "书源不可用，无法取图。"
                 }
@@ -487,12 +497,15 @@ struct OnlineComicView: View {
                     )
                 }
                 await MainActor.run {
+                    guard generation == loadGeneration else { return }
                     pages = items
+                    loadedChapterIndex = chapterIndexForLoad
                     isLoading = false
                     autoResetToken += 1
                 }
             } catch {
                 await MainActor.run {
+                    guard generation == loadGeneration else { return }
                     pages = []
                     isLoading = false
                     errorMessage = (error as? LocalizedError)?.errorDescription
@@ -505,11 +518,7 @@ struct OnlineComicView: View {
     private var chapterKey: String { "comic.chapter.\(book.id)" }
 
     private func cacheURL(index: Int) -> URL {
-        env.paths.cache
-            .appendingPathComponent(book.id, isDirectory: true)
-            .appendingPathComponent("online", isDirectory: true)
-            .appendingPathComponent("\(chapterIndex)", isDirectory: true)
-            .appendingPathComponent("\(index).img", isDirectory: false)
+        comicCacheURL(chapter: loadedChapterIndex, index: index)
     }
 
     // MARK: 操作
@@ -574,7 +583,6 @@ struct OnlineComicView: View {
         let start = chapterIndex + 1
         let target = min(max(cacheCount, 1), remainingChapters)
         let comicId = manifest?.bookUrl ?? ""
-        let headersSnapshot = headers
 
         cacheRunning = true
         cacheDone = 0
@@ -607,7 +615,7 @@ struct OnlineComicView: View {
                     for (pageIndex, page) in items.enumerated() {
                         if Task.isCancelled { break }
                         let target = comicCacheURL(chapter: index, index: pageIndex)
-                        let merged = headersSnapshot.merging(page.headers) { $1 }
+                        let merged = imageHeaders(for: page)
                         if OnlineComicImageCache.shared.image(for: target) == nil,
                            let url = URL(string: page.url) {
                             _ = await OnlineComicImageCache.shared.download(
@@ -640,18 +648,31 @@ struct OnlineComicView: View {
     }
 
     private func comicCacheURL(chapter: Int, index: Int) -> URL {
-        env.paths.cache
+        let root = env.paths.cache
             .appendingPathComponent(book.id, isDirectory: true)
             .appendingPathComponent("online", isDirectory: true)
+        let versionedRoot: URL
+        if let cacheKey = manifest?.cacheKey, !cacheKey.isEmpty {
+            versionedRoot = root.appendingPathComponent(cacheKey, isDirectory: true)
+        } else {
+            versionedRoot = root
+        }
+        return versionedRoot
             .appendingPathComponent("\(chapter)", isDirectory: true)
             .appendingPathComponent("\(index).img", isDirectory: false)
     }
 
     private func chapterIsCached(_ chapter: Int) -> Bool {
-        let directory = env.paths.cache
+        let root = env.paths.cache
             .appendingPathComponent(book.id, isDirectory: true)
             .appendingPathComponent("online", isDirectory: true)
-            .appendingPathComponent("\(chapter)", isDirectory: true)
+        let versionedRoot: URL
+        if let cacheKey = manifest?.cacheKey, !cacheKey.isEmpty {
+            versionedRoot = root.appendingPathComponent(cacheKey, isDirectory: true)
+        } else {
+            versionedRoot = root
+        }
+        let directory = versionedRoot.appendingPathComponent("\(chapter)", isDirectory: true)
         guard let files = try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.fileSizeKey],
@@ -661,6 +682,19 @@ struct OnlineComicView: View {
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
             return size > 0
         }
+    }
+
+    private func imageHeaders(for page: VeneraPage) -> [String: String] {
+        var merged = headers.merging(page.headers) { $1 }
+        if merged["Cookie"] == nil,
+           let url = URL(string: page.url),
+           url.host != nil,
+           let sourceId = manifest?.sourceId ?? book.sourceId,
+           !sourceId.isEmpty {
+            let cookie = SourceCookieStore.shared.cookieHeader(sourceId: sourceId, url: url)
+            if !cookie.isEmpty { merged["Cookie"] = cookie }
+        }
+        return merged
     }
 
     private func showToast(_ text: String) {

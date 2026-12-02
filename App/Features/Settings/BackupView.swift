@@ -275,12 +275,20 @@ struct BackupView: View {
         guard let pendingArchive else { return }
         isImporting = true
 
+        let paths = env.paths
         Task {
             do {
-                _ = try BackupImporter(paths: env.paths).restore(archiveURL: pendingArchive)
+                _ = try await Task.detached(priority: .userInitiated) {
+                    try BackupImporter(paths: paths).prepareRestore(archiveURL: pendingArchive)
+                }.value
                 await MainActor.run {
                     isImporting = false
-                    message = "恢复完成。请从后台完全关闭 App 再重新打开，数据才会生效。"
+                    message = "恢复包校验通过。App 将自动退出，下次打开时会替换数据库。"
+                }
+                // 不能在数据库连接还开着时替换 live 库；直接退出，让下次启动在
+                // AppEnvironment 打开数据库之前完成替换。
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    exit(0)
                 }
             } catch {
                 await MainActor.run {

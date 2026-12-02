@@ -77,6 +77,27 @@ final class BackupServiceTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: paths.books.appendingPathComponent("b1/source.txt"), encoding: .utf8), "BOOK")
     }
 
+    func testPrepareRestoreLeavesLiveDataUntilNextLaunch() throws {
+        try seedSandbox()
+        let url = try exporter.export(input())
+        try write("CURRENT", to: paths.database)
+
+        let manifest = try importer.prepareRestore(archiveURL: url)
+        XCTAssertEqual(manifest.bookCount, 1)
+        XCTAssertEqual(try String(contentsOf: paths.database, encoding: .utf8), "CURRENT",
+                       "准备阶段不能替换仍在使用的数据库")
+
+        let restored = try importer.applyPendingRestore()
+        XCTAssertEqual(restored?.bookCount, 1)
+        XCTAssertEqual(try String(contentsOf: paths.database, encoding: .utf8), "DATABASE")
+    }
+
+    func testApplyPendingRestoreWithoutMarkerIsNoOp() throws {
+        try seedSandbox()
+        XCTAssertNil(try importer.applyPendingRestore())
+        XCTAssertEqual(try String(contentsOf: paths.database, encoding: .utf8), "DATABASE")
+    }
+
     func testExportWithoutBooksLeavesBookFilesOut() throws {
         try seedSandbox()
         let url = try exporter.export(input(includeBooks: false))

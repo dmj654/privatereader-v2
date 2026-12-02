@@ -77,6 +77,34 @@ final class OnlineLibraryTests: XCTestCase {
         XCTAssertEqual(library.cachedCount(bookId: "b1"), 2)
     }
 
+    func testCacheKeyIsolatesChapterBodies() throws {
+        try library.storeChapterText("旧源正文", bookId: "b1", index: 0, cacheKey: "old")
+        try library.storeChapterText("新源正文", bookId: "b1", index: 0, cacheKey: "new")
+
+        XCTAssertEqual(library.chapterText(bookId: "b1", index: 0, cacheKey: "old"), "旧源正文")
+        XCTAssertEqual(library.chapterText(bookId: "b1", index: 0, cacheKey: "new"), "新源正文")
+        XCTAssertNil(library.chapterText(bookId: "b1", index: 0))
+
+        XCTAssertEqual(library.cachedCount(bookId: "b1", cacheKey: "old"), 1)
+        XCTAssertEqual(library.cachedCount(bookId: "b1", cacheKey: "new"), 1)
+        XCTAssertEqual(library.cacheSize(bookId: "b1").chapterCount, 2,
+                       "整本书统计要覆盖所有 cacheKey，否则清缓存时看不到占用")
+    }
+
+    func testLegacyManifestWithoutCacheKeyStillReadsOldPath() throws {
+        let data = try JSONEncoder().encode(manifest())
+        let url = library.manifestURL(bookId: "b1")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try data.write(to: url)
+
+        let loaded = try library.loadManifest(bookId: "b1")
+        XCTAssertNil(loaded.cacheKey)
+        try library.storeChapterText("旧路径正文", bookId: "b1", index: 0)
+        XCTAssertEqual(library.chapterText(bookId: "b1", index: 0, cacheKey: loaded.cacheKey),
+                       "旧路径正文")
+    }
+
     func testClearCacheRemovesBodiesButKeepsManifest() throws {
         try library.save(manifest())
         try library.storeChapterText("正文", bookId: "b1", index: 0)

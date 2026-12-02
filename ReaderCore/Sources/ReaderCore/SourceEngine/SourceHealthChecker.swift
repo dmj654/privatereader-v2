@@ -256,7 +256,7 @@ public struct SourceHealthChecker: Sendable {
                     }
                     let reachable = await client.imageAvailable(
                         url: firstImage,
-                        headers: client.imageHeaders(source: source),
+                        headers: client.imageHeaders(source: source, url: firstImage),
                         timeout: stageTimeout
                     )
                     guard reachable else {
@@ -334,7 +334,7 @@ public struct SourceHealthChecker: Sendable {
                 }
                 let reachable = await client.imageAvailable(
                     url: firstImage,
-                    headers: venera.imageHeaders(for: source),
+                    headers: venera.imageHeaders(for: source, url: firstImage),
                     timeout: stageTimeout
                 )
                 guard reachable else {

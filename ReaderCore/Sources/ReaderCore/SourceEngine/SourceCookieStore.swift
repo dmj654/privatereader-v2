@@ -127,6 +127,21 @@ public final class SourceCookieStore: @unchecked Sendable {
         jars[sourceId] = jar
     }
 
+    /// Legado 的 `cookie.removeCookie(url)` 没有 name 参数，语义是删掉该 URL 可用的全部 Cookie。
+    public func removeCookies(sourceId: String, url: URL) {
+        guard let host = url.host?.lowercased(), !host.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        guard var jar = jars[sourceId] else { return }
+        for key in jar.domains.keys where matches(host: host, domain: key) {
+            jar.domains[key] = nil
+        }
+        for key in jar.hostOnly.keys where matches(host: host, domain: key) {
+            jar.hostOnly[key] = nil
+        }
+        jars[sourceId] = jar
+    }
+
     public func clear(sourceId: String) {
         lock.lock()
         jars[sourceId] = nil

@@ -662,11 +662,14 @@ public final class VeneraRuntime: @unchecked Sendable {
          "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"]
     }
 
-    /// 带该源 Cookie 的图片请求头。Venera 的漫画图床经常只认登录 Cookie。
-    public func imageHeaders(for source: VeneraSource) -> [String: String] {
+    /// 带该源 Cookie 的图片请求头。只发目标域名匹配的 Cookie；
+    /// 不做全量兜底，避免把登录态发给第三方图床。
+    public func imageHeaders(for source: VeneraSource, url: String? = nil) -> [String: String] {
         var headers = imageHeaders
-        let cookie = SourceCookieStore.shared.allCookieHeader(sourceId: source.id)
-        if !cookie.isEmpty { headers["Cookie"] = cookie }
+        if let url, let parsed = URL(string: url) {
+            let cookie = SourceCookieStore.shared.cookieHeader(sourceId: source.id, url: parsed)
+            if !cookie.isEmpty { headers["Cookie"] = cookie }
+        }
         return headers
     }
 
@@ -771,7 +774,8 @@ public final class VeneraRuntime: @unchecked Sendable {
             _ = exception?.toString()
         }
 
-        context.evaluateScript("globalThis.appVersion = '1.11.0';")
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.11.2"
+        context.evaluateScript("globalThis.appVersion = '\(appVersion)';")
         context.evaluateScript(Self.initScript)
         context.evaluateScript(Self.bridgePrelude)
 

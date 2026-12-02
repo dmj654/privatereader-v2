@@ -225,12 +225,20 @@ public struct SourceRepository {
             var added = 0
             var updated = 0
             for source in sources {
-                if try BookSource.fetchOne(db, key: source.id) == nil {
-                    added += 1
-                } else {
+                var record = source
+                if let existing = try BookSource.fetchOne(db, key: source.id) {
                     updated += 1
+                    // 用户手动关掉的源，重新导入时不能又被打开。
+                    record.enabled = existing.enabled
+                    // 规则没变时保留检测结果；规则变了旧结果就不作数。
+                    if existing.rawJson == source.rawJson, existing.engine == source.engine {
+                        record.lastCheckAt = existing.lastCheckAt
+                        record.lastCheckResult = existing.lastCheckResult
+                    }
+                } else {
+                    added += 1
                 }
-                try source.save(db)
+                try record.save(db)
             }
             return (added, updated)
         }

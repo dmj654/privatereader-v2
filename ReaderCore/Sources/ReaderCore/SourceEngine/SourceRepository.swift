@@ -93,9 +93,10 @@ public enum SourceImportCategory: String, Equatable, Sendable {
         self == .comic ? "漫画源" : "小说源"
     }
 
-    /// 漫画：`bookSourceType == 2`；小说：其余类型（文本/音频/文件）。
+    /// 漫画：`bookSourceType == 2`；小说：`0`（文本）。
+    /// 音频（1）和文件（3）不属于这两个入口，不能悄悄塞进小说源。
     public func matches(_ type: Int) -> Bool {
-        self == .comic ? type == 2 : type != 2
+        self == .comic ? type == 2 : type == 0
     }
 }
 

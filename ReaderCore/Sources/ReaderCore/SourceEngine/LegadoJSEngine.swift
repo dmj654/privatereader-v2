@@ -29,6 +29,8 @@ public final class LegadoJSEngine: @unchecked Sendable {
     private let session: URLSession
     private let userAgent: String
     private let cookieStore: SourceCookieStore
+    private let blockLock = NSLock()
+    private var blockedUntil: [String: Date] = [:]
 
     public init(session: URLSession? = nil,
                 userAgent: String = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
@@ -132,31 +134,51 @@ public final class LegadoJSEngine: @unchecked Sendable {
     // MARK: 执行
 
     private func run(_ input: LegadoJSRunInput, timeout: TimeInterval) async throws -> [String] {
-        try await withThrowingTaskGroup(of: [String].self) { group in
-            group.addTask { try await self.runOnJSThread(input) }
-            group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(max(timeout, 1) * 1_000_000_000))
-                throw LegadoJSError.timeout
-            }
-            defer { group.cancelAll() }
-            guard let first = try await group.next() else {
-                throw LegadoJSError.timeout
-            }
-            return first
-        }
-    }
+        guard !isBlocked(input.source.id) else { throw LegadoJSError.timeout }
 
-    private func runOnJSThread(_ input: LegadoJSRunInput) async throws -> [String] {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[String], Error>) in
+        return try await withCheckedThrowingContinuation { continuation in
+            let gate = JSRunGate(continuation: continuation)
+            let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInitiated))
+            timer.schedule(
+                deadline: .now() + .milliseconds(Int(max(timeout, 1) * 1000)),
+                repeating: .never,
+                leeway: .milliseconds(50)
+            )
+            timer.setEventHandler { [weak self] in
+                // JSContext 没有 terminate API。至少让调用方准时返回，并把该源
+                // 暂时拉黑，避免同一条死循环脚本不断占用新的后台线程。
+                self?.block(input.source.id)
+                gate.resume(.failure(LegadoJSError.timeout))
+            }
+            timer.resume()
+
             DispatchQueue.global(qos: .userInitiated).async {
+                defer { timer.cancel() }
                 do {
                     let value = try self.executeOnCurrentThread(input)
-                    continuation.resume(returning: value)
+                    gate.resume(.success(value))
                 } catch {
-                    continuation.resume(throwing: error)
+                    gate.resume(.failure(error))
                 }
             }
         }
+    }
+
+    private func block(_ sourceId: String, seconds: TimeInterval = 600) {
+        blockLock.lock()
+        blockedUntil[sourceId] = Date().addingTimeInterval(seconds)
+        blockLock.unlock()
+    }
+
+    private func isBlocked(_ sourceId: String) -> Bool {
+        blockLock.lock()
+        defer { blockLock.unlock() }
+        guard let until = blockedUntil[sourceId] else { return false }
+        if until <= Date() {
+            blockedUntil[sourceId] = nil
+            return false
+        }
+        return true
     }
 
     private func executeOnCurrentThread(_ input: LegadoJSRunInput) throws -> [String] {
@@ -508,6 +530,28 @@ private struct LegadoJSRunInput: Sendable {
     var mode: LegadoJSMode
 }
 
+/// Swift 的 continuation 只能 resume 一次；超时和 JS 完成可能同时发生，这里做一次性门闩。
+private final class JSRunGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finished = false
+    private let continuation: CheckedContinuation<[String], Error>
+
+    init(continuation: CheckedContinuation<[String], Error>) {
+        self.continuation = continuation
+    }
+
+    func resume(_ result: Result<[String], Error>) {
+        lock.lock()
+        guard !finished else {
+            lock.unlock()
+            return
+        }
+        finished = true
+        lock.unlock()
+        continuation.resume(with: result)
+    }
+}
+
 // MARK: - 运行时
 
 private final class LegadoJSRuntime: @unchecked Sendable {
@@ -597,7 +641,7 @@ private final class LegadoJSRuntime: @unchecked Sendable {
     func setCookie(url: String, raw: String) {
         guard let parsed = URL(string: url) else { return }
         if raw.isEmpty {
-            cookieStore.removeCookie(sourceId: input.source.id, url: parsed, name: "")
+            cookieStore.removeCookies(sourceId: input.source.id, url: parsed)
         } else {
             cookieStore.setCookie(sourceId: input.source.id, url: parsed, raw: raw)
         }

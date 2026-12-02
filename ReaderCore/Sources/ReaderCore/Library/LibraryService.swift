@@ -37,7 +37,11 @@ public struct LibraryService {
 
             let destination = bookDirectory.appendingPathComponent("source.\(originalURL.pathExtension.lowercased())")
             if fileManager.fileExists(atPath: destination.path) == false {
-                try? fileManager.copyItem(at: originalURL, to: destination)
+                do {
+                    try fileManager.copyItem(at: originalURL, to: destination)
+                } catch {
+                    throw ImportError.unreadableFile(novel.title)
+                }
             }
             storedFilePath = relativePath(of: destination)
             if let coverData = novel.coverData {
@@ -53,7 +57,11 @@ public struct LibraryService {
             author = nil
             chapterCount = 1
 
-            _ = try? CbzParser.extractPages(from: originalURL, to: bookDirectory.appendingPathComponent("pages", isDirectory: true))
+            let pages = try CbzParser.extractPages(
+                from: originalURL,
+                to: bookDirectory.appendingPathComponent("pages", isDirectory: true)
+            )
+            guard !pages.isEmpty else { throw ImportError.emptyContent }
             if let coverData = comic.coverData {
                 let coverURL = paths.coverFile(id)
                 if CoverStore.write(from: coverData, to: coverURL) {

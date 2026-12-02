@@ -167,7 +167,7 @@ struct SourcesView: View {
         .confirmationDialog("删除全部\(kindFilter.title)？", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
             Button("删除全部\(kindFilter.title)", role: .destructive) { deleteAll() }
         } message: {
-            Text("只删当前这一类的 \(kindSources.count) 条源，书架里的书不受影响。")
+            Text("只删当前这一类的 \(kindSources.count) 条源。书架里的在线书会保留，但删除源后未缓存的章节将无法继续读取；本地书不受影响。")
         }
         .confirmationDialog("删除 \(failedSources.count) 条明确失败的\(kindFilter.title)？", isPresented: $confirmDeleteFailed, titleVisibility: .visible) {
             Button("删除失败源", role: .destructive) { deleteFailed() }
@@ -177,7 +177,7 @@ struct SourcesView: View {
         .confirmationDialog("删除选中的 \(selectedIDs.count) 条\(kindFilter.title)？", isPresented: $confirmDeleteSelected, titleVisibility: .visible) {
             Button("删除选中项", role: .destructive) { deleteSelected() }
         } message: {
-            Text("只删当前分类里勾选的源，书架里的书不受影响。")
+            Text("只删当前分类里勾选的源。书架里的在线书会保留，但未缓存的章节将无法继续读取；本地书不受影响。")
         }
         .confirmationDialog("深度检测全部\(kindFilter.title)？", isPresented: $confirmDeepCheckAll, titleVisibility: .visible) {
             Button("开始深度检测") { checkAllDeep() }

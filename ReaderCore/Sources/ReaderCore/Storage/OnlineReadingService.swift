@@ -32,7 +32,11 @@ public final class OnlineReadingService: @unchecked Sendable {
         return manifest.chapters.enumerated().map { index, chapter in
             NovelChapter(
                 title: chapter.name,
-                body: library.chapterText(bookId: manifest.bookId, index: index) ?? ""
+                body: library.chapterText(
+                    bookId: manifest.bookId,
+                    index: index,
+                    cacheKey: manifest.cacheKey
+                ) ?? ""
             )
         }
     }
@@ -42,13 +46,18 @@ public final class OnlineReadingService: @unchecked Sendable {
     public func body(for book: Book, index: Int, forceRefresh: Bool = false) async throws -> String {
         let manifest = try manifest(for: book)
         guard manifest.chapters.indices.contains(index) else { throw SourceError.emptyContent }
-        guard let source = try resolveTarget(manifest.sourceId) else {
-            throw SourceError.emptyRule("书源已被删除")
+
+        // 缓存先于书源解析：即使书源被删，已经下载好的章节也还能离线读。
+        if !forceRefresh, let cached = library.chapterText(
+            bookId: manifest.bookId,
+            index: index,
+            cacheKey: manifest.cacheKey
+        ) {
+            return cached
         }
 
-        // 没网但有缓存：直接给缓存，别让用户看见错误页。
-        if !forceRefresh, let cached = library.chapterText(bookId: manifest.bookId, index: index) {
-            return cached
+        guard let source = try resolveTarget(manifest.sourceId) else {
+            throw SourceError.emptyRule("书源已被删除")
         }
 
         do {
@@ -66,7 +75,11 @@ public final class OnlineReadingService: @unchecked Sendable {
                 throw VeneraEngineError.unsupported("漫画正文请在漫画阅读页加载图片。")
             }
         } catch {
-            if let cached = library.chapterText(bookId: manifest.bookId, index: index) {
+            if let cached = library.chapterText(
+                bookId: manifest.bookId,
+                index: index,
+                cacheKey: manifest.cacheKey
+            ) {
                 return cached
             }
             throw error
@@ -75,7 +88,7 @@ public final class OnlineReadingService: @unchecked Sendable {
 
     public func cachedBody(for book: Book, index: Int) -> String? {
         guard let manifest = try? manifest(for: book) else { return nil }
-        return library.chapterText(bookId: manifest.bookId, index: index)
+        return library.chapterText(bookId: manifest.bookId, index: index, cacheKey: manifest.cacheKey)
     }
 
     public func prefetch(for book: Book, around index: Int) async {
@@ -110,17 +123,21 @@ public final class OnlineReadingService: @unchecked Sendable {
     // MARK: 缓存
 
     public func cacheUsage(for book: Book) -> OnlineLibrary.CacheUsage {
-        library.cacheSize(bookId: book.id)
+        guard let manifest = try? manifest(for: book) else {
+            return library.cacheSize(bookId: book.id)
+        }
+        if book.type == .comic {
+            return library.comicCacheSize(bookId: book.id, cacheKey: manifest.cacheKey)
+        }
+        return library.cacheSize(bookId: book.id, cacheKey: manifest.cacheKey)
     }
 
     /// 已缓存的正文 / 漫画话数。正文缓存目录按 `body.txt` 计数；漫画图片
-    /// 存在 `Cache/<bookId>/online/<chapter>/`，只看非空目录，不把空占位算进去。
+    /// 存在 `Cache/<bookId>/[cacheKey/]online/<chapter>/`，只看非空目录，不把空占位算进去。
     public func cachedChapterCount(for book: Book) -> Int {
         guard let manifest = try? manifest(for: book) else { return 0 }
         if book.type == .comic {
-            let root = library.paths.cache
-                .appendingPathComponent(book.id, isDirectory: true)
-                .appendingPathComponent("online", isDirectory: true)
+            let root = library.comicCacheRoot(bookId: book.id, cacheKey: manifest.cacheKey)
             let directories = (try? FileManager.default.contentsOfDirectory(
                 at: root,
                 includingPropertiesForKeys: [.isDirectoryKey],
@@ -142,12 +159,19 @@ public final class OnlineReadingService: @unchecked Sendable {
             }
             return min(count, manifest.chapters.count)
         }
-        return min(library.cacheSize(bookId: book.id).chapterCount, manifest.chapters.count)
+        return min(
+            library.cacheSize(bookId: book.id, cacheKey: manifest.cacheKey).chapterCount,
+            manifest.chapters.count
+        )
     }
 
     public func cachedChapterIndices(for book: Book) -> [Int] {
         guard let manifest = try? manifest(for: book) else { return [] }
-        return library.cachedChapterIndices(bookId: book.id, chapterCount: manifest.chapters.count)
+        return library.cachedChapterIndices(
+            bookId: book.id,
+            chapterCount: manifest.chapters.count,
+            cacheKey: manifest.cacheKey
+        )
     }
 
     public func clearCache(for book: Book) {
@@ -182,7 +206,11 @@ public final class OnlineReadingService: @unchecked Sendable {
         var downloaded = 0
         for (done, index) in (lower...upper).enumerated() {
             try Task.checkCancellation()
-            if !library.hasChapter(bookId: manifest.bookId, index: index) {
+            if !library.hasChapter(
+                bookId: manifest.bookId,
+                index: index,
+                cacheKey: manifest.cacheKey
+            ) {
                 _ = try await service.chapterBody(
                     manifest: manifest,
                     source: legado,
@@ -214,7 +242,11 @@ public final class OnlineReadingService: @unchecked Sendable {
 
         for index in manifest.chapters.indices {
             try Task.checkCancellation()
-            if library.hasChapter(bookId: manifest.bookId, index: index) {
+            if library.hasChapter(
+                bookId: manifest.bookId,
+                index: index,
+                cacheKey: manifest.cacheKey
+            ) {
                 progress?(index + 1, manifest.chapters.count)
                 continue
             }

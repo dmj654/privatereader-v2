@@ -205,45 +205,164 @@ public struct BackupImporter {
         return try readManifest(in: staged)
     }
 
-    /// 恢复后需要重启 App 才能重新打开数据库。
+    /// 只把备份解到 pending 目录并校验，不在当前进程里动 live 数据库。
+    /// 真正替换发生在下次 App 启动、数据库打开之前，避免旧连接边写边换库。
+    @discardableResult
+    public func prepareRestore(archiveURL: URL) throws -> BackupManifest {
+        let staged = try extract(archiveURL)
+        do {
+            let manifest = try validateStaged(staged)
+            try clearPendingRestore()
+            let marker = PendingRestoreMarker(
+                stagedRelativePath: relativePath(of: staged),
+                manifest: manifest,
+                createdAt: Int(Date().timeIntervalSince1970)
+            )
+            let data = try JSONEncoder().encode(marker)
+            try fileManager.createDirectory(at: paths.backups, withIntermediateDirectories: true)
+            try data.write(to: pendingMarkerURL, options: .atomic)
+            return manifest
+        } catch {
+            try? fileManager.removeItem(at: staged)
+            throw error
+        }
+    }
+
+    /// 启动时调用。没有 pending 备份返回 nil；有则做带回滚的文件替换。
+    public func applyPendingRestore() throws -> BackupManifest? {
+        guard let data = try? Data(contentsOf: pendingMarkerURL),
+              let marker = try? JSONDecoder().decode(PendingRestoreMarker.self, from: data) else {
+            return nil
+        }
+
+        let staged = try resolveStaged(marker.stagedRelativePath)
+        guard fileManager.fileExists(atPath: staged.appendingPathComponent("library.db").path) else {
+            throw BackupError.missingDatabase
+        }
+
+        let rollback = paths.backups.appendingPathComponent("Rollback-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))")
+        try fileManager.createDirectory(at: rollback, withIntermediateDirectories: true)
+
+        let stagedCovers = fileManager.fileExists(atPath: staged.appendingPathComponent("Covers").path)
+        let stagedBooks = fileManager.fileExists(atPath: staged.appendingPathComponent("Books").path)
+        var moved: [String] = []
+
+        func live(_ name: String) -> URL { paths.root.appendingPathComponent(name) }
+        func rollbackURL(_ name: String) -> URL { rollback.appendingPathComponent(name) }
+
+        func restoreRollback() {
+            for name in moved.reversed() {
+                let saved = rollbackURL(name)
+                let target = live(name)
+                try? fileManager.removeItem(at: target)
+                if fileManager.fileExists(atPath: saved.path) {
+                    try? fileManager.moveItem(at: saved, to: target)
+                }
+            }
+        }
+
+        do {
+            var replacements = ["library.db", "library.db-wal", "library.db-shm"]
+            if stagedCovers { replacements.append("Covers") }
+            if stagedBooks { replacements.append("Books") }
+
+            for name in replacements {
+                let source = live(name)
+                guard fileManager.fileExists(atPath: source.path) else { continue }
+                let destination = rollbackURL(name)
+                try fileManager.createDirectory(at: destination.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+                if fileManager.fileExists(atPath: destination.path) {
+                    try fileManager.removeItem(at: destination)
+                }
+                try fileManager.moveItem(at: source, to: destination)
+                moved.append(name)
+            }
+
+            try copyIfExists(staged.appendingPathComponent("library.db"), to: paths.database)
+            for suffix in ["-wal", "-shm"] {
+                try copyIfExists(staged.appendingPathComponent("library.db\(suffix)"),
+                                 to: URL(fileURLWithPath: paths.database.path + suffix))
+            }
+            if stagedCovers {
+                try copyIfExists(staged.appendingPathComponent("Covers"), to: paths.covers)
+            }
+            if stagedBooks {
+                try copyIfExists(staged.appendingPathComponent("Books"), to: paths.books)
+            }
+        } catch {
+            // 任何一步失败都尝试把旧数据搬回原位；pending 标记保留，下次启动还能再试。
+            restoreRollback()
+            try? fileManager.removeItem(at: rollback)
+            throw error
+        }
+
+        try? fileManager.removeItem(at: staged)
+        try? fileManager.removeItem(at: pendingMarkerURL)
+        // 成功也保留旧数据，出问题时还能从 Backups/Rollback-* 手动找回；
+        // 没有旧数据可搬时就不用留空目录。
+        if moved.isEmpty {
+            try? fileManager.removeItem(at: rollback)
+        }
+        return marker.manifest
+    }
+
+    /// 测试/旧调用兼容：准备后立即应用。App 不应使用它，应走 prepareRestore。
     @discardableResult
     public func restore(archiveURL: URL) throws -> BackupManifest {
-        let staged = try extract(archiveURL)
-        defer { try? fileManager.removeItem(at: staged) }
+        _ = try prepareRestore(archiveURL: archiveURL)
+        guard let manifest = try applyPendingRestore() else {
+            throw BackupError.missingDatabase
+        }
+        return manifest
+    }
 
+    private var pendingMarkerURL: URL {
+        paths.backups.appendingPathComponent("pending-restore.json")
+    }
+
+    private struct PendingRestoreMarker: Codable {
+        var stagedRelativePath: String
+        var manifest: BackupManifest
+        var createdAt: Int
+    }
+
+    private func validateStaged(_ staged: URL) throws -> BackupManifest {
         let manifest = try readManifest(in: staged)
         guard manifest.formatVersion <= BackupManifest.currentFormat else {
             throw BackupError.unsupportedVersion(manifest.formatVersion)
         }
         let db = staged.appendingPathComponent("library.db")
         guard fileManager.fileExists(atPath: db.path) else { throw BackupError.missingDatabase }
-
-        // 现有数据先挪到回滚目录，不动内容
-        let rollback = paths.backups.appendingPathComponent("Rollback-\(Int(Date().timeIntervalSince1970))")
-        try fileManager.createDirectory(at: rollback, withIntermediateDirectories: true)
-        for name in ["library.db", "library.db-wal", "library.db-shm"] {
-            let url = paths.root.appendingPathComponent(name)
-            if fileManager.fileExists(atPath: url.path) {
-                try? fileManager.moveItem(at: url, to: rollback.appendingPathComponent(name))
-            }
-        }
-
-        try copyIfExists(db, to: paths.database)
-        for suffix in ["-wal", "-shm"] {
-            try copyIfExists(staged.appendingPathComponent("library.db\(suffix)"),
-                             to: URL(fileURLWithPath: paths.database.path + suffix))
-        }
-
-        if fileManager.fileExists(atPath: staged.appendingPathComponent("Covers").path) {
-            try? fileManager.removeItem(at: paths.covers)
-            try fileManager.copyItem(at: staged.appendingPathComponent("Covers"), to: paths.covers)
-        }
-        if fileManager.fileExists(atPath: staged.appendingPathComponent("Books").path) {
-            try? fileManager.removeItem(at: paths.books)
-            try fileManager.copyItem(at: staged.appendingPathComponent("Books"), to: paths.books)
-        }
-
         return manifest
+    }
+
+    private func clearPendingRestore() throws {
+        if let data = try? Data(contentsOf: pendingMarkerURL),
+           let marker = try? JSONDecoder().decode(PendingRestoreMarker.self, from: data),
+           let staged = try? resolveStaged(marker.stagedRelativePath) {
+            try? fileManager.removeItem(at: staged)
+        }
+        try? fileManager.removeItem(at: pendingMarkerURL)
+    }
+
+    private func relativePath(of url: URL) -> String {
+        let rootPath = paths.root.standardizedFileURL.path
+        let fullPath = url.standardizedFileURL.path
+        guard fullPath.hasPrefix(rootPath) else { return url.lastPathComponent }
+        var relative = String(fullPath.dropFirst(rootPath.count))
+        if relative.hasPrefix("/") { relative.removeFirst() }
+        return relative
+    }
+
+    private func resolveStaged(_ relative: String) throws -> URL {
+        let root = paths.root.standardizedFileURL
+        let url = root.appendingPathComponent(relative).standardizedFileURL
+        let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        guard url.path.hasPrefix(prefix), url.path != root.path else {
+            throw BackupError.unsafeEntry(relative)
+        }
+        return url
     }
 
     // MARK: 内部

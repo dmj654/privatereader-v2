@@ -2,7 +2,7 @@ import Foundation
 
 /// 沙盒内所有固定路径的唯一来源。
 /// 数据库里只存相对路径，取绝对路径一律走这里，避免路径散落各处。
-public struct SandboxPaths {
+public struct SandboxPaths: Sendable {
     public let root: URL
 
     public init(root: URL) {

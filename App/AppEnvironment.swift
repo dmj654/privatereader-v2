@@ -31,10 +31,36 @@ final class AppEnvironment: ObservableObject {
 
         do {
             try paths.prepare()
+        } catch {
+            message = "沙盒目录准备失败：\(error.localizedDescription)"
+        }
+
+        // 备份恢复必须在数据库打开之前完成，否则旧连接会继续写被替换的库。
+        do {
+            if let restored = try BackupImporter(paths: paths).applyPendingRestore() {
+                message = "已恢复 \(restored.createdAtText) 的备份（\(restored.bookCount) 本）"
+            }
+        } catch {
+            message = "上次备份恢复失败，已尽量保留原数据：\(error.localizedDescription)"
+        }
+
+        do {
             database = try AppDatabase.open(at: paths.database)
         } catch {
-            database = (try? AppDatabase.inMemory()) ?? AppDatabase.fallback()
-            message = "本地数据库打开失败，本次运行使用临时库：\(error.localizedDescription)"
+            let firstError = error
+            // 不要直接把坏库换成内存库：先把原库（含 WAL/SHM）移到 Backups/DBError-*，
+            // 再尝试在同一路径建新库。这样即使这次打不开，数据也还在，能人工捞。
+            let quarantined = quarantineDatabase(paths)
+            do {
+                database = try AppDatabase.open(at: paths.database)
+                let recovery = "本地数据库打不开，原库已移到 Backups/\(quarantined ?? "DBError-*")，本次已新建空库：\(firstError.localizedDescription)"
+                message = [message, recovery].compactMap { $0 }.joined(separator: "\n")
+            } catch {
+                database = (try? AppDatabase.inMemory()) ?? AppDatabase.fallback()
+                let openError = "本地数据库打开失败，本次运行使用临时库：\(error.localizedDescription)"
+                let whereText = quarantined.map { "原库已移到 Backups/\($0)。" } ?? "原库未能移动，仍在原路径。"
+                message = [message, openError, whereText].compactMap { $0 }.joined(separator: "\n")
+            }
         }
 
         self.paths = paths
@@ -106,6 +132,40 @@ final class AppEnvironment: ObservableObject {
         self.importLog.append("--- 启动 v\(version)，沙盒 \(paths.root.path) ---")
     }
 
+    /// 数据库打不开时，把主库和 sidecar 一起挪到 Backups/DBError-*。
+    /// 返回目录名，便于把位置写进启动提示。
+    private func quarantineDatabase(_ paths: SandboxPaths) -> String? {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let name = "DBError-\(formatter.string(from: Date()))-\(UUID().uuidString.prefix(6))"
+        let directory = paths.backups.appendingPathComponent(name, isDirectory: true)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        var movedFiles: [(URL, URL)] = []
+        do {
+            for suffix in ["", "-wal", "-shm"] {
+                let source = URL(fileURLWithPath: paths.database.path + suffix)
+                guard fm.fileExists(atPath: source.path) else { continue }
+                let destination = directory.appendingPathComponent("library.db\(suffix)")
+                try fm.moveItem(at: source, to: destination)
+                movedFiles.append((source, destination))
+            }
+        } catch {
+            // 任何一步失败就全部搬回去，宁可保留原状也不要留下半套库。
+            for pair in movedFiles.reversed() {
+                try? fm.moveItem(at: pair.1, to: pair.0)
+            }
+            try? fm.removeItem(at: directory)
+            return nil
+        }
+        guard !movedFiles.isEmpty else {
+            try? fm.removeItem(at: directory)
+            return nil
+        }
+        return name
+    }
+
     /// 老版本加入书架时没有落封面。书架出现时按需补一次，不阻塞列表。
     /// 源站没有封面规则或封面下载失败时，用书名/作者生成一张本地封面。
     func backfillCover(for book: Book) async -> Book? {
@@ -120,10 +180,10 @@ final class AppEnvironment: ObservableObject {
             let baseURL: String?
             switch target {
             case .legado(let source):
-                headers = sourceClient.imageHeaders(source: source)
+                headers = sourceClient.imageHeaders(source: source, url: manifest.coverUrl)
                 baseURL = source.url
             case .venera(let source):
-                headers = veneraRuntime.imageHeaders(for: source)
+                headers = veneraRuntime.imageHeaders(for: source, url: manifest.coverUrl)
                 baseURL = nil
             }
             relative = await OnlineCoverStore.download(

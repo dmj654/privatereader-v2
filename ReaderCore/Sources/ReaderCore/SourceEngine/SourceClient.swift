@@ -50,21 +50,26 @@ public actor SourceClient {
         let html = try await fetch(url, source: source)
         let items = try await evaluateElements(source.ruleSearch.bookList, html: html, source: source)
 
-        return try await map(items, rule: source.ruleSearch, source: source)
+        return try await map(items, rule: source.ruleSearch, source: source, baseUrl: url)
     }
 
     private func map(_ items: [String],
                      rule: SearchRule,
                      source: LegadoSource,
+                     baseUrl: String? = nil,
                      book: OnlineBook? = nil) async throws -> [OnlineBook] {
         var result: [OnlineBook] = []
         result.reserveCapacity(items.count)
+        let pageBase = baseUrl ?? source.url
         for item in items {
             let name = try await evaluateString(rule.name, html: item, source: source, book: book)
             guard !name.isEmpty else { continue }
             let rawBookURL = try await evaluateString(rule.bookUrl, html: item, source: source, book: book)
-            let bookURL = RuleRunner.resolveURL(rawBookURL, baseUrl: source.url)
+            let bookURL = RuleRunner.resolveURL(rawBookURL, baseUrl: pageBase)
             var cover = try await evaluateString(rule.coverUrl, html: item, source: source, book: book)
+            if !cover.isEmpty {
+                cover = RuleRunner.resolveURL(cover, baseUrl: pageBase)
+            }
             if cover.isEmpty { cover = Self.derivedBiqugeCoverURL(from: bookURL) }
             result.append(OnlineBook(
                 sourceId: source.id,
@@ -158,7 +163,7 @@ public actor SourceClient {
                                        variables: ["page": "\(page)"])
         let html = try await fetch(url, source: source)
         let items = try await evaluateElements(source.ruleExplore.bookList, html: html, source: source)
-        return try await map(items, rule: source.ruleExplore, source: source)
+        return try await map(items, rule: source.ruleExplore, source: source, baseUrl: url)
     }
 
     // MARK: 详情
@@ -175,9 +180,9 @@ public actor SourceClient {
         if !author.isEmpty { result.author = author }
         let cover = try await evaluateString(rule.coverUrl, html: html, source: source, book: book)
         if !cover.isEmpty {
-            result.coverUrl = cover
+            result.coverUrl = RuleRunner.resolveURL(cover, baseUrl: book.bookUrl)
         } else {
-            let fallback = fallbackCoverURL(html: html, baseUrl: source.url)
+            let fallback = fallbackCoverURL(html: html, baseUrl: book.bookUrl)
             if !fallback.isEmpty { result.coverUrl = fallback }
         }
         if result.coverUrl.isEmpty {
@@ -205,10 +210,11 @@ public actor SourceClient {
             ? book.bookUrl
             : RuleRunner.resolveURL(
                 try await evaluateString(tocRule, html: detailHTML, source: source, book: book),
-                baseUrl: source.url
+                baseUrl: book.bookUrl
             )
 
         var html = tocURL == book.bookUrl ? detailHTML : try await fetch(tocURL, source: source)
+        var pageURL = tocURL
         var chapters: [OnlineChapter] = []
         var seen = Set<String>()
         var visitedPages = Set<String>([tocURL])
@@ -219,7 +225,7 @@ public actor SourceClient {
         let deadline = Date().addingTimeInterval(25)
         for page in 0..<80 {
             let countBefore = chapters.count
-            for chapter in try await parseChapters(source: source, html: html, book: book) {
+            for chapter in try await parseChapters(source: source, html: html, book: book, baseUrl: pageURL) {
                 guard seen.insert(chapter.url).inserted else { continue }
                 chapters.append(chapter)
             }
@@ -234,12 +240,13 @@ public actor SourceClient {
                                                     html: html,
                                                     source: source,
                                                     book: book)
-            let nextURL = RuleRunner.resolveURL(nextRaw, baseUrl: source.url)
+            let nextURL = RuleRunner.resolveURL(nextRaw, baseUrl: pageURL)
             guard !nextURL.isEmpty,
-                  nextURL != tocURL,
+                  nextURL != pageURL,
                   visitedPages.insert(nextURL).inserted else { break }
             guard let nextHTML = try? await fetch(nextURL, source: source) else { break }
             html = nextHTML
+            pageURL = nextURL
         }
 
         guard !chapters.isEmpty else { throw SourceError.emptyContent }
@@ -248,7 +255,8 @@ public actor SourceClient {
 
     private func parseChapters(source: LegadoSource,
                                html: String,
-                               book: OnlineBook? = nil) async throws -> [OnlineChapter] {
+                               book: OnlineBook? = nil,
+                               baseUrl: String) async throws -> [OnlineChapter] {
         let items = try await evaluateElements(source.ruleToc.chapterList,
                                                 html: html,
                                                 source: source,
@@ -263,7 +271,7 @@ public actor SourceClient {
                                                   html: item,
                                                   source: source,
                                                   book: book)
-            let url = RuleRunner.resolveURL(rawURL, baseUrl: source.url)
+            let url = RuleRunner.resolveURL(rawURL, baseUrl: baseUrl)
             guard !name.isEmpty, !url.isEmpty else { continue }
             result.append(OnlineChapter(
                 name: name,
@@ -286,6 +294,7 @@ public actor SourceClient {
                         purify: Bool = true) async throws -> String {
         guard !source.ruleContent.content.isEmpty else { throw SourceError.emptyRule("正文") }
         var html = try await fetch(chapter.url, source: source)
+        var pageURL = chapter.url
         var parts: [String] = []
         var visited = Set<String>([chapter.url])
 
@@ -304,12 +313,13 @@ public actor SourceClient {
                                                     html: html,
                                                     source: source,
                                                     chapter: chapter)
-            let nextURL = RuleRunner.resolveURL(nextRaw, baseUrl: source.url)
+            let nextURL = RuleRunner.resolveURL(nextRaw, baseUrl: pageURL)
             guard !nextURL.isEmpty,
-                  nextURL != chapter.url,
+                  nextURL != pageURL,
                   visited.insert(nextURL).inserted,
                   let nextHTML = try? await fetch(nextURL, source: source) else { break }
             html = nextHTML
+            pageURL = nextURL
         }
 
         let joined = parts.joined(separator: "\n\n")
@@ -328,7 +338,7 @@ public actor SourceClient {
                                             html: html,
                                             source: source,
                                             chapter: chapter)
-        let urls = Self.imageURLs(in: raw, base: source.url)
+        let urls = Self.imageURLs(in: raw, base: chapter.url)
         guard !urls.isEmpty else { throw SourceError.emptyContent }
         return urls
     }
@@ -509,6 +519,8 @@ public actor SourceClient {
     }
 
     /// 漫画站的图片大多防盗链，下载时必须带 Referer 和源里配置的 header。
+    /// Cookie 先按目标 URL 的 domain 取；只有目标与源站同站时才回退到该源全量
+    /// Cookie，避免把登录凭据整包发给第三方图床。
     public nonisolated func imageHeaders(source: LegadoSource, url: String? = nil) -> [String: String] {
         var headers = [
             "User-Agent": userAgent,
@@ -520,17 +532,27 @@ public actor SourceClient {
         if headers["Referer"] == nil {
             headers["Referer"] = source.url
         }
-        let cookie = cookieStore.allCookieHeader(sourceId: source.id)
-        if headers["Cookie"] == nil, !cookie.isEmpty {
-            headers["Cookie"] = cookie
-        }
-        if let url, let parsed = URL(string: url) {
-            let scoped = cookieStore.cookieHeader(sourceId: source.id, url: parsed)
-            if !scoped.isEmpty, headers["Cookie"] == nil {
+
+        let target = url.flatMap(URL.init(string:))
+        let base = URL(string: source.url)
+        let cookieHost = target ?? base
+        if let cookieHost, headers["Cookie"] == nil {
+            let scoped = cookieStore.cookieHeader(sourceId: source.id, url: cookieHost)
+            if !scoped.isEmpty {
                 headers["Cookie"] = scoped
+            } else if let target, let base, Self.sameSite(target, base) {
+                let all = cookieStore.allCookieHeader(sourceId: source.id)
+                if !all.isEmpty { headers["Cookie"] = all }
             }
         }
         return headers
+    }
+
+    private static func sameSite(_ lhs: URL, _ rhs: URL) -> Bool {
+        guard let l = lhs.host?.lowercased(), let r = rhs.host?.lowercased() else {
+            return false
+        }
+        return l == r || l.hasSuffix("." + r) || r.hasSuffix("." + l)
     }
 
     static func imageURLs(in raw: String, base: String) -> [String] {
