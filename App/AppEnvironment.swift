@@ -50,7 +50,7 @@ final class AppEnvironment: ObservableObject {
             let firstError = error
             // 不要直接把坏库换成内存库：先把原库（含 WAL/SHM）移到 Backups/DBError-*，
             // 再尝试在同一路径建新库。这样即使这次打不开，数据也还在，能人工捞。
-            let quarantined = quarantineDatabase(paths)
+            let quarantined = Self.quarantineDatabase(paths)
             do {
                 database = try AppDatabase.open(at: paths.database)
                 let recovery = "本地数据库打不开，原库已移到 Backups/\(quarantined ?? "DBError-*")，本次已新建空库：\(firstError.localizedDescription)"
@@ -134,7 +134,7 @@ final class AppEnvironment: ObservableObject {
 
     /// 数据库打不开时，把主库和 sidecar 一起挪到 Backups/DBError-*。
     /// 返回目录名，便于把位置写进启动提示。
-    private func quarantineDatabase(_ paths: SandboxPaths) -> String? {
+    private static func quarantineDatabase(_ paths: SandboxPaths) -> String? {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         let name = "DBError-\(formatter.string(from: Date()))-\(UUID().uuidString.prefix(6))"
