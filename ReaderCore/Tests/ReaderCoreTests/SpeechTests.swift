@@ -73,6 +73,88 @@ final class SentenceSplitterTests: XCTestCase {
     }
 }
 
+final class SpeechChunkerTests: XCTestCase {
+    func testGroupsConsecutiveSentencesIntoOneChunk() {
+        let text = "他推开门。风灌了进来。雨很大。"
+        let sentences = SentenceSplitter.split(text)
+        let chunk = SpeechChunker.chunk(in: text as NSString, sentences: sentences, from: 0)
+
+        XCTAssertEqual(chunk?.firstIndex, 0)
+        XCTAssertEqual(chunk?.lastIndex, 2)
+        XCTAssertEqual(chunk?.text, text)
+        XCTAssertEqual(chunk?.sentenceOffsets, [0, 5, 11])
+    }
+
+    func testRespectsMaxLengthWithoutSplittingASentence() {
+        let text = "第一句话。第二句话。第三句话。第四句话。"
+        let sentences = SentenceSplitter.split(text)
+        let chunk = SpeechChunker.chunk(in: text as NSString, sentences: sentences, from: 0, maxLength: 10)
+
+        XCTAssertEqual(chunk?.firstIndex, 0)
+        XCTAssertEqual(chunk?.lastIndex, 1, "刚好容纳前两句，第三句不能硬塞进来")
+        XCTAssertEqual(chunk?.text, "第一句话。第二句话。")
+        XCTAssertEqual(chunk?.sentenceOffsets, [0, 5])
+    }
+
+    func testChunkTextKeepsOriginalParagraphBreaks() {
+        let text = "第一段。\n　　第二段。"
+        let sentences = SentenceSplitter.split(text)
+        let chunk = SpeechChunker.chunk(in: text as NSString, sentences: sentences, from: 0)
+
+        XCTAssertEqual(chunk?.text, text, "块文本直接切原章节，段间换行和缩进原样保留")
+        XCTAssertEqual(chunk?.sentenceOffsets, [0, 7])
+        XCTAssertEqual(chunk?.lastIndex, 1)
+    }
+
+    func testStartingMidChapterOffsetsAreRelativeToChunk() {
+        let text = "第一句。第二句。第三句。第四句。"
+        let sentences = SentenceSplitter.split(text)
+        let chunk = SpeechChunker.chunk(in: text as NSString, sentences: sentences, from: 1, maxLength: 8)
+
+        XCTAssertEqual(chunk?.firstIndex, 1)
+        XCTAssertEqual(chunk?.lastIndex, 2)
+        XCTAssertEqual(chunk?.text, "第二句。第三句。")
+        XCTAssertEqual(chunk?.sentenceOffsets, [0, 4])
+    }
+
+    func testProgressOffsetMapsToSentenceIndex() {
+        let text = "第一句。第二句。第三句。第四句。"
+        let sentences = SentenceSplitter.split(text)
+        let chunk = SpeechChunker.chunk(in: text as NSString, sentences: sentences, from: 1, maxLength: 8)!
+
+        XCTAssertEqual(chunk.sentenceIndex(atUTF16Offset: 0), 1)
+        XCTAssertEqual(chunk.sentenceIndex(atUTF16Offset: 3), 1)
+        XCTAssertEqual(chunk.sentenceIndex(atUTF16Offset: 4), 2)
+        XCTAssertEqual(chunk.sentenceIndex(atUTF16Offset: 99), 2, "偏移超出块尾时夹到最后一句")
+    }
+
+    func testPrefersParagraphBoundaryOnceHalfFull() {
+        let text = "第一段一。第一段二。\n第二段一。第二段二。"
+        let sentences = SentenceSplitter.split(text)
+        let chunk = SpeechChunker.chunk(in: text as NSString, sentences: sentences, from: 0, maxLength: 20)
+
+        XCTAssertEqual(chunk?.lastIndex, 1, "已攒够半块又遇到新段落，就在段尾收住")
+        XCTAssertEqual(chunk?.text, "第一段一。第一段二。")
+        XCTAssertEqual(chunk?.sentenceOffsets, [0, 5])
+    }
+
+    func testSingleLongSentenceStillFormsAChunk() {
+        let text = "很长的一句话没有停在中间。"
+        let sentences = SentenceSplitter.split(text)
+        let chunk = SpeechChunker.chunk(in: text as NSString, sentences: sentences, from: 0, maxLength: 4)
+
+        XCTAssertNotNil(chunk, "第一句再长也得至少成为一块")
+        XCTAssertEqual(chunk?.lastIndex, 0)
+        XCTAssertEqual(chunk?.text, text)
+    }
+
+    func testOutOfRangeStartReturnsNil() {
+        let sentences = SentenceSplitter.split("只有一句。")
+        XCTAssertNil(SpeechChunker.chunk(in: "只有一句。" as NSString, sentences: sentences, from: 3))
+        XCTAssertNil(SpeechChunker.chunk(in: "" as NSString, sentences: [], from: 0))
+    }
+}
+
 final class SpeechQueueTests: XCTestCase {
     private func makeQueue(_ texts: [String]) -> SpeechQueue {
         var sentences: [SpeechSentence] = []

@@ -13,8 +13,11 @@ final class SpeechEngine: NSObject, ObservableObject {
     @Published private(set) var isSpeaking = false
     @Published private(set) var isPaused = false
 
-    /// 一句念完（正常结束，不含被打断）
+    /// 一句/一块念完（正常结束，不含被打断）
     var onFinishUtterance: (() -> Void)?
+    /// 当前这一条已经念到 UTF-16 偏移多少（相对交给 speak 的文本）。
+    /// 一条 utterance 里放了多句时，靠它把高亮和翻页推进到正在念的那一句。
+    var onSpeakProgress: ((Int) -> Void)?
     var onRemotePlay: (() -> Void)?
     var onRemotePause: (() -> Void)?
     var onRemoteNext: (() -> Void)?
@@ -184,7 +187,9 @@ final class SpeechEngine: NSObject, ObservableObject {
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.rate = rate
         utterance.pitchMultiplier = 1.0
-        utterance.postUtteranceDelay = 0.04
+        // 一块多句拼在一起念，块与块之间不要再叠一层追加静默；
+        // 句内停顿交给系统按标点处理。
+        utterance.postUtteranceDelay = 0
         if let identifier = voiceIdentifier,
            let voice = AVSpeechSynthesisVoice(identifier: identifier) {
             utterance.voice = voice
@@ -199,6 +204,8 @@ final class SpeechEngine: NSObject, ObservableObject {
             self.startSilentKeeper()
             self.currentUtterance = utterance
             self.utteranceGenerations[ObjectIdentifier(utterance)] = generation
+            // 新的一条开口，进度节流从头算，别让上一条末尾的进度把这一条的第一个回调吞掉。
+            self.lastProgressCallbackAt = .distantPast
             self.synthesizer.speak(utterance)
             if !self.isSpeaking { self.isSpeaking = true }
             if self.isPaused { self.isPaused = false }
@@ -650,11 +657,13 @@ extension SpeechEngine: AVSpeechSynthesizerDelegate {
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                            willSpeakRangeOfSpeechString characterRange: NSRange,
                            utterance: AVSpeechUtterance) {
-        // 进度回调可能每个字都来。先按 0.5 秒节流，别把主队列塞满；
+        // 进度回调可能每个字都来。先按 0.25 秒节流，别把主队列塞满；
+        // 高亮追句不用逐字，这个频率够跟手了。
         // 真正需要精确的“6 秒没进度”由下面的看门狗负责。
         let now = Date()
-        guard now.timeIntervalSince(lastProgressCallbackAt) >= 0.5 else { return }
+        guard now.timeIntervalSince(lastProgressCallbackAt) >= 0.25 else { return }
         lastProgressCallbackAt = now
+        let utf16Location = characterRange.location
 
         DispatchQueue.main.async {
             guard utterance === self.currentUtterance else { return }
@@ -663,6 +672,8 @@ extension SpeechEngine: AVSpeechSynthesizerDelegate {
             self.stallRecoveries = 0
             self.lastActivityAt = now
             self.armProgressWatchdog()
+            // 一条 utterance 里拼了多句：把当前进度换算回具体句子。
+            self.onSpeakProgress?(utf16Location)
         }
     }
 

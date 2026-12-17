@@ -1069,7 +1069,7 @@ struct NovelReaderView: View {
         }
     }
 
-    /// 一句念完后自动接下一句；本章念完自动接下一章；全书念完就停。
+    /// 一块连续文本念完后自动接下一块；本章念完自动接下一章；全书念完就停。
     ///
     /// 所有回调都对 engine / viewModel 弱引用：闭包挂在 engine 自己身上，
     /// 强引用会形成自循环，阅读器关掉后 SpeechEngine 还活着，声音就一直停不下来。
@@ -1077,9 +1077,12 @@ struct NovelReaderView: View {
         let engine = speech
         let viewModel = model
 
+        engine.onSpeakProgress = { [weak viewModel] utf16Offset in
+            viewModel?.syncSpeechProgress(utf16Offset: utf16Offset)
+        }
         engine.onFinishUtterance = { [weak engine, weak viewModel] in
             guard let engine, let viewModel else { return }
-            if let next = viewModel.advanceSpeechText() {
+            if let next = viewModel.advanceSpeechChunk() {
                 engine.updateMetadata(title: viewModel.book.title, subtitle: viewModel.chapterTitle)
                 engine.speak(next)
             } else if let nextChapter = viewModel.beginNextChapterForSpeech() {

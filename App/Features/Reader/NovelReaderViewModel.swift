@@ -29,6 +29,9 @@ final class NovelReaderViewModel: ObservableObject {
     // 朗读
     @Published private(set) var speechIndex: Int?
     private var speechQueue: SpeechQueue?
+    /// 当前送进合成器的连续文本块（多句共用一条 utterance），用来把合成器的进度
+    /// 换算回具体句子，以及在本块念完后从下一句接着拼下一块。
+    private var speechChunk: SpeechChunk?
     private var speechSentences: [SpeechSentence] = []
     /// 实际送进合成器的朗读单元 = 原始句子，但把过短的句子并到后一句。
     /// AVSpeechSynthesizer 对「喜欢。」这种两三个字的 utterance 偶尔不回调完成，
@@ -636,8 +639,38 @@ final class NovelReaderViewModel: ObservableObject {
         lastManualMoveAt = 0
         // 这里**不要**再 syncPageToSpeech：起点本来就取自当前页，
         // 同步只会在句子跨页时把刚翻过去的那一页又拉回上一页。
-        // 自动往下念时的翻页由 advanceSpeechText 内部的 sync 负责。
-        return speechQueue?.current?.text
+        // 自动往下念时的翻页由 advanceSpeechChunk 内部的 sync 负责。
+        return makeSpeechChunk(startingAt: queueStart)
+    }
+
+    /// 从队列第 `index` 句开始拼一段连续朗读的文本块（通常含 2–4 句）。
+    ///
+    /// 不再一句一条 utterance：那样每条都会重新起调、句间还夹一段系统静默，
+    /// 听感就是"念完一句卡一下、每句都像独立的一句"。合成器拿到整段后，
+    /// 句间停顿由标点自然决定，连贯得多；高亮再用进度回调换算回具体句子。
+    private func makeSpeechChunk(startingAt index: Int) -> String? {
+        guard let queue = speechQueue,
+              let attributed = chapterAttributed() else { return nil }
+        guard let chunk = SpeechChunker.chunk(
+            in: attributed.string as NSString,
+            sentences: queue.sentences,
+            from: index
+        ) else { return nil }
+        speechChunk = chunk
+        return chunk.text
+    }
+
+    /// 只念当前这一句（手动上一句/下一句、锁屏切句时用）。
+    /// 它念完后，onFinish 会从这一句的下一句开始重新拼块，恢复连续朗读。
+    private func currentSentenceChunkText() -> String? {
+        guard let queue = speechQueue, let sentence = queue.current else { return nil }
+        speechChunk = SpeechChunk(
+            text: sentence.text,
+            firstIndex: queue.index,
+            lastIndex: queue.index,
+            sentenceOffsets: [0]
+        )
+        return sentence.text
     }
 
     private func speechCacheKey() -> CacheKey {
@@ -678,7 +711,7 @@ final class NovelReaderViewModel: ObservableObject {
         }
     }
 
-    /// 念下一句。返回 nil 表示本章念完了。
+    /// 手动前进一句。返回 nil 表示本章念完了。
     /// - Parameter respectsManualMove: 自动连读时为 true——刚翻页就不要按旧位置推进；
     ///   用户主动点"下一句"时传 false，那是明确意图，不该被 1 秒窗口吞掉。
     func advanceSpeechText(respectsManualMove: Bool = true) -> String? {
@@ -690,7 +723,36 @@ final class NovelReaderViewModel: ObservableObject {
         speechQueue = queue
         speechIndex = queue.index
         syncPageToSpeech()
-        return queue.current?.text
+        return currentSentenceChunkText()
+    }
+
+    /// 连续朗读时，当前这一块念完了，从下一句开始拼下一块。
+    /// 返回 nil 表示本章念完了；用户刚手动翻页时也返回 nil，交给 realign 接手。
+    func advanceSpeechChunk(respectsManualMove: Bool = true) -> String? {
+        guard var queue = speechQueue else { return nil }
+        if respectsManualMove, isManuallyMovedRecently { return nil }
+        // 每次都用块的末尾推进，而不是 queue.index：进度回调被节流时，
+        // queue.index 可能还停在块内靠前的一句，用它推进会把后面的句子再念一遍。
+        let nextIndex = (speechChunk?.lastIndex ?? queue.index) + 1
+        guard queue.sentences.indices.contains(nextIndex) else { return nil }
+        queue.jump(to: nextIndex)
+        speechQueue = queue
+        speechIndex = queue.index
+        syncPageToSpeech()
+        return makeSpeechChunk(startingAt: nextIndex)
+    }
+
+    /// 合成器念到当前文本块里的哪个位置了（UTF-16 偏移，块内坐标）。
+    /// 换算成正在念的句子，驱动高亮和自动翻页；只前进不进后退。
+    func syncSpeechProgress(utf16Offset: Int) {
+        guard let chunk = speechChunk, let queue = speechQueue else { return }
+        let target = chunk.sentenceIndex(atUTF16Offset: utf16Offset)
+        guard target > queue.index, queue.sentences.indices.contains(target) else { return }
+        var updated = queue
+        updated.jump(to: target)
+        speechQueue = updated
+        speechIndex = target
+        syncPageToSpeech()
     }
 
     /// 回到上一句。已经在第一句时重新念当前这句。
@@ -701,7 +763,7 @@ final class NovelReaderViewModel: ObservableObject {
             speechIndex = queue.index
             syncPageToSpeech()
         }
-        return queue.current?.text
+        return currentSentenceChunkText()
     }
 
     /// 本章念完，接着念下一章。返回下一章第一句的文本。
@@ -721,6 +783,7 @@ final class NovelReaderViewModel: ObservableObject {
         speechSentenceKey = nil
         speechSentences = []
         speechUnits = []
+        speechChunk = nil
         repaginate()
 
         persistProgress(force: true)
@@ -729,6 +792,7 @@ final class NovelReaderViewModel: ObservableObject {
 
     func endSpeech() {
         speechQueue = nil
+        speechChunk = nil
         speechIndex = nil
     }
 
@@ -756,6 +820,7 @@ final class NovelReaderViewModel: ObservableObject {
             cachedAttributed = nil
             cachedKey = nil
             speechQueue = nil
+            speechChunk = nil
             speechSentences = []
             repaginate()
             applyPendingPage()
@@ -811,9 +876,14 @@ final class NovelReaderViewModel: ObservableObject {
         return "朗读中 · 第 \(chapterIndex + 1) 章 第 \(queue.index + 1)/\(queue.count) 句"
     }
 
-    /// 当前该念的那一句。恢复时优先续念它，而不是回到页首重来。
+    /// 当前该念的地方。恢复时优先续念它，而不是回到页首重来。
+    /// 从当前句起重新拼一块：之前那一块可能已经念过一半，不能从头再念一遍。
     func currentSpeechText() -> String? {
-        speechQueue?.current?.text
+        guard let queue = speechQueue else { return nil }
+        if let chunkText = makeSpeechChunk(startingAt: queue.index) {
+            return chunkText
+        }
+        return currentSentenceChunkText()
     }
 
     var speechDetailText: String {
